@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Entrypoints HTTP rows show the path in Name and the method in Mode.
+- Group Select is 24 columns wide. A 9-character group name stays fully visible.
 - Example stack broker is LavinMQ 2.11 (`cloudamqp/lavinmq:2.11.1`).
   AMQP on port 5672, management UI on 15672 (`guest` / `guest`).
 
