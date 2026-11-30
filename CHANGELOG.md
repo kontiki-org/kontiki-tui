@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.1.3] 2026-11-30
+
 - Entrypoints HTTP rows show the path in Name and the method in Mode.
 - Group Select is 24 columns wide. A 9-character group name stays fully visible.
 - Example stack broker is LavinMQ 2.11 (`cloudamqp/lavinmq:2.11.1`).
