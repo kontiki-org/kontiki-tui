@@ -1,7 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [2.2.0] 2026-12-02
 
+- Logs tab counts and slices the files opened for the current group.
+  A view shorter than `max-lines` is shown in full.
+- Example stack configs live in `examples/config`.
 - Entrypoints calls a live RPC or publishes an event from the catalogue,
   with a JSON body and extra headers. HTTP and task rows stay listed;
   Send, Request, Headers and Result are disabled on HTTP and task rows.
