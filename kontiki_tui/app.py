@@ -345,6 +345,7 @@ class KontikiTuiApp(App):
         elif tab_label == "Logs":
             log_tab = self.query_one("#log", LogTab)
             self.run_worker(self._refresh_logs_tab(log_tab))
+            log_tab.query_one("#logs", RichLog).focus()
         elif tab_label == "Silences":
             silences_tab = self.query_one("#silences", SilencesTab)
             self.run_worker(silences_tab.update_table())

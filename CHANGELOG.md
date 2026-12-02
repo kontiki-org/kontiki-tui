@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1] 2026-12-02
+
+- Logs tab focuses the log view when opened, so `c` and `r` stay in the footer.
+- `c` leaves files the current user cannot write.
+- Example stack services that write `./logs` run as the host uid and gid
+  (`make stack-up`).
+
 ## [2.3.0] 2026-12-02
 
 - Logs tab `c` deletes instance log files older than `logs.prune-after-days`

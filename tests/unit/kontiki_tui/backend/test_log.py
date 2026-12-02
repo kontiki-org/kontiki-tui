@@ -313,6 +313,19 @@ def test_prune_candidate_files_boundary_is_strict(tmp_logs_dir: Path):
     assert [Path(path).name for path in found] == ["OldSvc-eeeeeeeeeeee.log"]
 
 
+def test_writable_log_files_skips_unwritable(tmp_logs_dir: Path):
+    open_file = tmp_logs_dir / "OldSvc-ffffffffffff.log"
+    closed = tmp_logs_dir / "OldSvc-eeeeeeeeeeee.log"
+    open_file.write_text("x\n", encoding="utf-8")
+    closed.write_text("x\n", encoding="utf-8")
+    closed.chmod(0)
+    try:
+        found = log_backend.writable_log_files([str(open_file), str(closed)])
+    finally:
+        closed.chmod(0o644)
+    assert found == [str(open_file)]
+
+
 def test_prune_log_prompt_and_remove(tmp_logs_dir: Path):
     path = tmp_logs_dir / "OldSvc-ffffffffffff.log"
     path.write_text("x\n", encoding="utf-8")

@@ -14,6 +14,7 @@ from kontiki_tui.backend.log import (
     prune_log_done,
     prune_log_prompt,
     remove_log_files,
+    writable_log_files,
 )
 from kontiki_tui.components.group_filter import (
     GROUP_FILTER_SELECT_CLASS,
@@ -146,21 +147,28 @@ class LogTab(Static):
         if not candidates:
             self.app._show_info_prompt("No log files older than %s days" % days)
             return
+        writable = writable_log_files(candidates)
+        denied = len(candidates) - len(writable)
+        if not writable:
+            self.app._show_error_prompt(
+                "%s log files older than %s days are not writable" % (denied, days)
+            )
+            return
         total = 0
-        for path in candidates:
+        for path in writable:
             total += os.path.getsize(path)
         logger.info(
             "Prune logs: %s file(s), %s bytes, older than %s days",
-            len(candidates),
+            len(writable),
             total,
             days,
         )
         show_confirm(
             self.app,
             self,
-            prune_log_prompt(len(candidates), total, days),
+            prune_log_prompt(len(writable), total, days),
             "prune_logs",
-            {"paths": candidates, "size": total},
+            {"paths": writable, "size": total, "denied": denied},
         )
 
     @on(ConfirmPrompt.Result)
@@ -176,4 +184,8 @@ class LogTab(Static):
             self.app._show_error_prompt("Could not delete log files: %s" % exc)
             return
         logger.info("Deleted %s log file(s)", len(paths))
-        self.app._show_info_prompt(prune_log_done(len(paths), event.payload["size"]))
+        message = prune_log_done(len(paths), event.payload["size"])
+        denied = event.payload["denied"]
+        if denied:
+            message = "%s. %s not writable" % (message, denied)
+        self.app._show_info_prompt(message)

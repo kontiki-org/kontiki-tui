@@ -40,7 +40,13 @@ run-rpc-example:
 # Docker stack (LavinMQ + GHCR registry, monitor, Boomerang + example services)
 # -----------------------------------------------------------------------------
 stack-up:
-	docker compose -f docker-compose.stack.yaml up -d --build
+	mkdir -p logs
+	@if [ ! -w logs ]; then \
+		echo "logs/ is not writable by $$(id -un)."; \
+		echo "sudo chown -R $$(id -u):$$(id -g) logs"; \
+		exit 1; \
+	fi
+	UID=$$(id -u) GID=$$(id -g) docker compose -f docker-compose.stack.yaml up -d --build
 
 stack-down:
 	docker compose -f docker-compose.stack.yaml down

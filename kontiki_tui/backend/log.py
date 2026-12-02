@@ -78,6 +78,10 @@ def prune_candidate_files(log_directory, live_stems, max_age_days, now=None):
     return found
 
 
+def writable_log_files(paths):
+    return [path for path in paths if os.access(path, os.W_OK)]
+
+
 def remove_log_files(paths):
     for path in paths:
         os.remove(path)
