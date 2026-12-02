@@ -715,6 +715,18 @@ class Services:
             result.extend(instance_log_files(log_directory, svc, inst_id))
         return result
 
+    async def live_log_stems(self):
+        """Stems of instances currently in the registry.
+
+        Raises if the registry census fails. An empty registry is an empty set.
+        """
+        raw = await self.services.get_services()
+        stems = set()
+        for service_name, instances in raw.items():
+            for instance_id in instances:
+                stems.add(instance_log_stem(service_name, instance_id))
+        return stems
+
     async def fetch_open_alerts(self):
         """Load open NormalizedAlerts from ops producers.
 

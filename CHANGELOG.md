@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.3.0] 2026-12-02
+
+- Logs tab `c` deletes instance log files older than `logs.prune-after-days`
+  (default 7), after confirmation. Files of instances still in the registry
+  stay.
+
 ## [2.2.0] 2026-12-02
 
 - Logs tab counts and slices the files opened for the current group.

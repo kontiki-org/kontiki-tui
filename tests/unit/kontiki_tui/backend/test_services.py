@@ -358,6 +358,25 @@ def test_get_exceptions_group_filter_all(services):
 # ---------------------------------------------------------------------------
 
 
+def test_live_log_stems(services):
+    services.services.get_services = AsyncMock(
+        return_value=_make_registry(
+            {
+                ("OrderSvc", "aabbccddeeff-0000-0000-0000-000000000000"): "business",
+                ("PlatformSvc", "11223344-5566-0000-0000-000000000000"): "platform",
+            }
+        )
+    )
+    stems = asyncio.run(services.live_log_stems())
+    assert stems == {"OrderSvc-aabbccddeeff", "PlatformSvc-112233445566"}
+
+
+def test_live_log_stems_registry_failure_propagates(services):
+    services.services.get_services = AsyncMock(side_effect=RuntimeError("down"))
+    with pytest.raises(RuntimeError):
+        asyncio.run(services.live_log_stems())
+
+
 def test_get_log_files_for_group_all(services, tmp_path):
     (tmp_path / "OrderSvc-aabbccddeeff.log").write_text("x")
     (tmp_path / "PlatformSvc-112233445566.log").write_text("x")

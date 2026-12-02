@@ -45,7 +45,9 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   ![Events tab](assets/events.png)
 
 - **Logs**: current instance log files under `logs.directory` (`lnav` if
-  installed). Group Select applies.
+  installed). Group Select applies. `c` deletes instance log files older
+  than `logs.prune-after-days` (default 7), after confirmation. Files of
+  instances still in the registry stay.
 
   ![Logs tab](assets/logs.png)
 

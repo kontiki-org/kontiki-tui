@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -245,6 +246,82 @@ def test_instance_log_files_numeric_rotations_oldest_first(tmp_logs_dir: Path):
         "%s.log.1" % stem,
         "%s.log" % stem,
     ]
+
+
+def _age(path, mtime):
+    os.utime(path, (mtime, mtime))
+
+
+def test_prune_candidate_files_keeps_live_stems_and_recent_files(tmp_logs_dir: Path):
+    now = 1_700_000_000
+    old = now - 8 * 86400
+    recent = now - 2 * 86400
+    live = tmp_logs_dir / "OrderSvc-aabbccddeeff.log"
+    live_rotated = tmp_logs_dir / "OrderSvc-aabbccddeeff.log.2"
+    dead_old = tmp_logs_dir / "OldSvc-ffffffffffff.log"
+    dead_old_rotated = tmp_logs_dir / "OldSvc-ffffffffffff.log.1"
+    dead_recent = tmp_logs_dir / "OldSvc-eeeeeeeeeeee.log"
+    dead_dated = tmp_logs_dir / "OldSvc-dddddddddddd.log.2026-09-19"
+    registry_old = tmp_logs_dir / "ServiceRegistry-111111111111.log"
+    other = tmp_logs_dir / "some_legacy.log"
+    for path in (
+        live,
+        live_rotated,
+        dead_old,
+        dead_old_rotated,
+        dead_recent,
+        dead_dated,
+        registry_old,
+        other,
+    ):
+        path.write_text("x\n", encoding="utf-8")
+    for path in (
+        live,
+        live_rotated,
+        dead_old,
+        dead_old_rotated,
+        dead_dated,
+        registry_old,
+    ):
+        _age(path, old)
+    _age(dead_recent, recent)
+    _age(other, old)
+    found = log_backend.prune_candidate_files(
+        str(tmp_logs_dir),
+        {"OrderSvc-aabbccddeeff"},
+        7,
+        now=now,
+    )
+    assert [Path(path).name for path in found] == [
+        "OldSvc-dddddddddddd.log.2026-09-19",
+        "OldSvc-ffffffffffff.log",
+        "OldSvc-ffffffffffff.log.1",
+        "ServiceRegistry-111111111111.log",
+    ]
+
+
+def test_prune_candidate_files_boundary_is_strict(tmp_logs_dir: Path):
+    now = 1_700_000_000
+    cutoff = now - 7 * 86400
+    exact = tmp_logs_dir / "OldSvc-ffffffffffff.log"
+    older = tmp_logs_dir / "OldSvc-eeeeeeeeeeee.log"
+    exact.write_text("x\n", encoding="utf-8")
+    older.write_text("x\n", encoding="utf-8")
+    _age(exact, cutoff)
+    _age(older, cutoff - 1)
+    found = log_backend.prune_candidate_files(str(tmp_logs_dir), set(), 7, now=now)
+    assert [Path(path).name for path in found] == ["OldSvc-eeeeeeeeeeee.log"]
+
+
+def test_prune_log_prompt_and_remove(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "OldSvc-ffffffffffff.log"
+    path.write_text("x\n", encoding="utf-8")
+    assert log_backend.prune_log_prompt(1, 512, 1) == (
+        "Delete 1 log file (512 B) not modified for 1 day? [y/n]"
+    )
+    assert log_backend.prune_log_done(2, 1024 * 1024) == "Deleted 2 log files (1.0 MB)"
+    log_backend.remove_log_files([str(path)])
+    assert not path.exists()
 
 
 def test_collect_flow_log_excerpt_filters_and_caps(tmp_logs_dir: Path):

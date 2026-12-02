@@ -3,10 +3,15 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from typing import Optional
 
 _LNAV_MISSING_WARNED = False
 _ROTATED_LOG = re.compile(r"^(.+)\.log\.(\d+)$")
+# {service}-{12 hex}.log, numeric rotation, or dated rotation.
+_INSTANCE_LOG_FILE = re.compile(
+    r"^(.+-[0-9a-fA-F]{12})\.log(?:\.(?:\d+|\d{4}-\d{2}-\d{2}))?$"
+)
 _LOG_RECORD_START = re.compile(r"^\d{4}-\d{2}-\d{2}")
 # Kontiki's imposed log format starts records with this timestamp prefix;
 # the string itself sorts chronologically.
@@ -38,6 +43,70 @@ def instance_log_files(log_directory, service_name, instance_id):
     if os.path.isfile(current):
         paths.append(current)
     return paths
+
+
+def instance_log_file_stem(name):
+    """Stem of a Kontiki instance log file, or None."""
+    match = _INSTANCE_LOG_FILE.match(name)
+    return match.group(1) if match else None
+
+
+def prune_candidate_files(log_directory, live_stems, max_age_days, now=None):
+    """Instance log files strictly older than ``max_age_days``.
+
+    A stem listed in ``live_stems`` stays, including its rotations.
+    Names that are not ``{service}-{12 hex}.log`` (or a numeric / dated
+    rotation of that name) stay.
+    """
+    if not log_directory or not os.path.isdir(log_directory):
+        return []
+    if now is None:
+        now = time.time()
+    cutoff = now - max_age_days * 86400
+    live = set(live_stems)
+    found = []
+    for name in sorted(os.listdir(log_directory)):
+        stem = instance_log_file_stem(name)
+        if stem is None or stem in live:
+            continue
+        path = os.path.join(log_directory, name)
+        if not os.path.isfile(path):
+            continue
+        if os.path.getmtime(path) >= cutoff:
+            continue
+        found.append(path)
+    return found
+
+
+def remove_log_files(paths):
+    for path in paths:
+        os.remove(path)
+
+
+def format_byte_size(size):
+    if size >= 1024 * 1024:
+        return "%.1f MB" % (size / (1024 * 1024))
+    if size >= 1024:
+        return "%.1f KB" % (size / 1024)
+    return "%s B" % size
+
+
+def prune_log_prompt(count, size, days):
+    return "Delete %s %s (%s) not modified for %s %s? [y/n]" % (
+        count,
+        "log file" if count == 1 else "log files",
+        format_byte_size(size),
+        days,
+        "day" if days == 1 else "days",
+    )
+
+
+def prune_log_done(count, size):
+    return "Deleted %s %s (%s)" % (
+        count,
+        "log file" if count == 1 else "log files",
+        format_byte_size(size),
+    )
 
 
 def _record_time_prefix(text):
