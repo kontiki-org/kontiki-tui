@@ -60,18 +60,16 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   ![Exceptions tab](assets/exceptions.png)
 
 - **Entrypoints**: catalogue a service exposes (events, RPC, HTTP, tasks).
-  Call an RPC or publish an event from that catalogue. Request is a JSON
-  body filled from the typed contract. Headers go out as `extra_headers`.
-  The green **Send** button sends, after confirmation. HTTP and task rows
-  leave Send, Request, Headers and Result disabled. An event leaves Result
-  disabled; the banner says it was published and shows the flow id until
-  Escape. The caller name is the OS login.
+  **Send** calls an RPC or publishes an event (confirmed). HTTP and tasks
+  stay disabled. The caller name is the OS login.
 
   ![Entrypoints tab](assets/entrypoints.png)
 
 - **Replay**: retained competing messages, oldest first. `p` replays the
   oldest of the selected pile, `d` drops it (both confirmed). Requires
   Kontiki ≥2.2.0.
+
+  ![Replay Tab](assets/replay.png)
 
 - **Silences**: monitor mutes, including names no longer registered.
   `s` clears the selected row. Mute is set from Services.
