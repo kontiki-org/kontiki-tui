@@ -63,8 +63,9 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   Call an RPC or publish an event from that catalogue. Request is a JSON
   body filled from the typed contract. Headers go out as `extra_headers`.
   The green **Send** button sends, after confirmation. HTTP and task rows
-  leave Send, Request and Headers disabled. The caller name is the OS
-  login, and the flow id stays on the banner until Escape.
+  leave Send, Request, Headers and Result disabled. An event leaves Result
+  disabled; the banner says it was published and shows the flow id until
+  Escape. The caller name is the OS login.
 
   ![Entrypoints tab](assets/entrypoints.png)
 

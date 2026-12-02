@@ -318,9 +318,12 @@ class EntrypointsTab(Static):
                     extra_headers=payload["headers"],
                     flow_id=flow_id,
                 )
-                shown = {"published": name}
+                shown = None
         except (RpcClientError, RpcServerError, RpcTimeoutError) as exc:
             logging.warning("Entrypoints %s %s failed: %s", kind, name, exc)
+            if kind != "rpc":
+                self.app._show_error_prompt("%s: %s" % (exc.code, exc.message))
+                return
             shown = {"error": exc.code, "message": exc.message}
         except Exception as exc:
             logging.error(
@@ -329,9 +332,12 @@ class EntrypointsTab(Static):
             self.app._show_error_prompt(str(exc))
             return
         logging.info("Entrypoints %s %s finished flow %s", kind, name, flow_id)
-        if self._selected_operation_key() == tuple(payload["key"]):
-            self.result_view.text = format_json(shown)
-        self.app._show_sticky_info("flow %s" % flow_id)
+        if kind == "rpc":
+            if self._selected_operation_key() == tuple(payload["key"]):
+                self.result_view.text = format_json(shown)
+            self.app._show_sticky_info("flow %s" % flow_id)
+            return
+        self.app._show_sticky_info("Published %s, flow %s" % (name, flow_id))
 
     async def update_table(self):
         if self.services_table is None:
@@ -438,10 +444,13 @@ class EntrypointsTab(Static):
     def _sync_call_controls(self):
         operation = self._selected_operation()
         callable_row = operation is not None and operation["type"] in _CALL_TYPES
+        shows_result = operation is not None and operation["type"] == "rpc"
         if self.request_view is not None:
             self.request_view.disabled = not callable_row
         if self.headers_view is not None:
             self.headers_view.disabled = not callable_row
+        if self.result_view is not None:
+            self.result_view.disabled = not shows_result
         locked = self._sending or self._confirming
         self._set_send_enabled(callable_row and not locked)
 

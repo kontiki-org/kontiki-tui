@@ -4,9 +4,10 @@
 
 - Entrypoints calls a live RPC or publishes an event from the catalogue,
   with a JSON body and extra headers. HTTP and task rows stay listed;
-  Send, Request and Headers are disabled on those rows. The caller name
-  is the OS login (`kontiki-standalone-<user>`), so the hop stays in
-  Events and Flows. The flow id stays on the banner until Escape.
+  Send, Request, Headers and Result are disabled on HTTP and task rows.
+  An event leaves Result disabled. A publish says so on the banner, with
+  the flow id, until Escape. The caller name is the OS login
+  (`kontiki-standalone-<user>`), so the hop stays in Events and Flows.
 - Replay lists retained competing messages, oldest first. `p` replays
   the oldest of the selected pile, `d` drops it.
 - Tab order: Services, Flows, Events, Logs, Alerts, Exceptions,
