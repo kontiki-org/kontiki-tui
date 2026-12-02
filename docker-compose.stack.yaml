@@ -16,7 +16,7 @@ services:
       - "8025:8025"
 
   kontiki-registry:
-    image: ghcr.io/kontiki-org/kontiki-registry:2.3.2
+    image: ghcr.io/kontiki-org/kontiki-registry:2.6.0
     command: >
       kontiki_registry
       --config /examples/common.docker.yaml

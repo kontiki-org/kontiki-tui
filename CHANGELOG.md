@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Entrypoints calls a live RPC or publishes an event from the catalogue,
+  with a JSON body and extra headers. HTTP and task rows stay listed;
+  Send, Request and Headers are disabled on those rows. The caller name
+  is the OS login (`kontiki-standalone-<user>`), so the hop stays in
+  Events and Flows. The flow id stays on the banner until Escape.
+- Replay lists retained competing messages, oldest first. `p` replays
+  the oldest of the selected pile, `d` drops it.
+- Tab order: Services, Flows, Events, Logs, Alerts, Exceptions,
+  Entrypoints, Replay, Silences, Settings.
+- Require Kontiki `>=2.6.0`. Example stack registry image is
+  `ghcr.io/kontiki-org/kontiki-registry:2.6.0`.
+
 ## [2.1.3] 2026-11-30
 
 - Entrypoints HTTP rows show the path in Name and the method in Mode.

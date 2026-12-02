@@ -1,5 +1,5 @@
-"""Shared group-filter Select for Services / Entrypoints / Incidents /
-Flows / Events / Exceptions / Logs / Silences."""
+"""Shared group-filter Select for Services / Flows / Events / Logs /
+Alerts / Exceptions / Entrypoints / Replay / Silences."""
 
 from textual.message import Message
 from textual.widgets import Label, Select

@@ -1,21 +1,28 @@
-import json
+import getpass
 import logging
 
-from kontiki.messaging import RpcClientError, RpcTimeoutError
+from kontiki.messaging import RpcClientError, RpcServerError, RpcTimeoutError
+from kontiki.messaging.flow import generate_flow_id
 from rich.cells import cell_len
 from rich.text import Text
 from textual import on
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import DataTable, Input, Label, Select, Static, TextArea
+from textual.widgets import Button, DataTable, Input, Label, Select, Static, TextArea
 
-from kontiki_tui.backend.entrypoints import (
-    apply_entrypoint_service_filter,
-    build_service_rows,
-    entrypoint_failed_display,
-    line_key,
-    service_failed_display,
+from kontiki_tui.backend.console import (
+    IN_SESSION,
+    build_console_rows,
+    errors_text,
+    event_payload_conflict,
+    format_json,
+    operation_key,
+    parse_headers,
+    parse_request,
+    request_skeleton,
+    rpc_parameters_conflict,
 )
+from kontiki_tui.backend.entrypoints import apply_entrypoint_service_filter
 from kontiki_tui.components.group_filter import (
     GROUP_FILTER_SELECT_CLASS,
     GroupFilterChanged,
@@ -26,54 +33,48 @@ from kontiki_tui.components.group_filter import (
 )
 from kontiki_tui.components.prompt import ConfirmPrompt, show_confirm
 
-_SERVICE_HEADERS = ("Service", "Instances", "Catalog", "Failed")
-_SERVICE_JUSTIFY = ("left", "center", "center", "center")
+_SERVICE_HEADERS = ("Service", "Instances", "Catalog")
+_SERVICE_JUSTIFY = ("left", "center", "center")
 _ENTRY_HEADERS = (
     "Type",
     "Name",
-    "Handler",
     "Mode",
     "Attempts",
     "Declared",
-    "Failed",
+    "Description",
+    "Errors",
 )
-_ENTRY_JUSTIFY = (
-    "left",
-    "left",
-    "left",
-    "center",
-    "center",
-    "center",
-    "center",
-)
+_ENTRY_JUSTIFY = ("left", "left", "center", "center", "center", "left", "left")
+_CALL_TYPES = ("rpc", "event")
 _FIELD_OPTIONS = [
     ("All", "all"),
     ("Service", "service_name"),
 ]
-_UNREACHABLE = "ServiceRegistry unreachable"
+_NO_MESSENGER = "Call connection is not open"
 
 
 class EntrypointsTab(Static):
     BINDINGS = [
         Binding("r", "refresh_entrypoints", description="Refresh entrypoints"),
-        Binding("p", "replay", description="Replay oldest failed"),
-        Binding("d", "drop", description="Drop oldest failed"),
     ]
 
     def __init__(self, id_="entrypoints"):
         super().__init__(id=id_)
         self.services_table = None
         self.entrypoints_table = None
-        self.message_view = None
+        self.request_view = None
+        self.headers_view = None
+        self.result_view = None
         self.field_input = None
         self.value_input = None
         self.group_filter_select = None
+        self._raw_services = {}
         self._services_cache = []
         self._service_rows = {}
-        self._entrypoint_rows = {}
-        self._counts = {}
-        self._bodies = {}
-        self._unavailable = {}
+        self._operation_rows = {}
+        self._request_key = None
+        self._sending = False
+        self._confirming = False
         self._rendering = 0
 
     def compose(self):
@@ -114,24 +115,42 @@ class EntrypointsTab(Static):
                 entrypoints_table.border_title = "Entrypoints"
                 self.entrypoints_table = entrypoints_table
                 yield entrypoints_table
-            message_view = TextArea(
-                id="entrypoint_message",
-                language="json",
-                read_only=True,
-            )
-            message_view.border_title = "Message"
-            message_view.tooltip = (
-                "Body of the oldest retained message for the selected "
-                "competing event. Empty when that row has nothing retained."
-            )
-            message_view.can_focus = False
-            self.message_view = message_view
-            yield message_view
+            with Horizontal(id="entrypoints_editors"):
+                with Vertical(id="entrypoints_request_column"):
+                    request_view = TextArea(
+                        text="{}",
+                        id="entrypoints_request",
+                        language="json",
+                    )
+                    request_view.border_title = "Request"
+                    self.request_view = request_view
+                    yield request_view
+                    headers_view = TextArea(
+                        text="{}",
+                        id="entrypoints_headers",
+                        language="json",
+                    )
+                    headers_view.border_title = "Headers"
+                    self.headers_view = headers_view
+                    yield headers_view
+                result_view = TextArea(
+                    id="entrypoints_result",
+                    language="json",
+                    read_only=True,
+                )
+                result_view.border_title = "Result"
+                self.result_view = result_view
+                yield result_view
+            yield Button("Send", id="entrypoints_send_button", variant="success")
 
     def on_mount(self):
         self._ensure_columns(self.services_table, _SERVICE_HEADERS, _SERVICE_JUSTIFY)
         self._ensure_columns(self.entrypoints_table, _ENTRY_HEADERS, _ENTRY_JUSTIFY)
         self._sync_value_input_state()
+        self._sync_call_controls()
+
+    def _set_send_enabled(self, enabled):
+        self.query_one("#entrypoints_send_button", Button).disabled = not enabled
 
     def _session_group_filter(self):
         return current_group_filter(self.app)
@@ -180,95 +199,139 @@ class EntrypointsTab(Static):
         logging.info("action_refresh_entrypoints called")
         await self.update_table()
 
-    def action_replay(self):
-        self._confirm_oldest_failed(
-            "Replay oldest failed message for %s %s ? [y/n]",
-            "replay_failed",
-        )
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "entrypoints_send_button":
+            self.action_send()
 
-    def action_drop(self):
-        self._confirm_oldest_failed(
-            "Drop oldest failed message for %s %s ? [y/n]",
-            "drop_failed",
-        )
-
-    def _confirm_oldest_failed(self, prompt, action):
-        if self.entrypoints_table is None or not self.entrypoints_table.has_focus:
+    def action_send(self):
+        if self._sending:
             return
-        row = self._selected_entrypoint()
-        if not row or not row["competing"]:
+        operation = self._selected_operation()
+        if not operation:
             return
-        key = (row["service_name"], row["event_name"])
-        if key in self._unavailable:
-            self.app._show_error_prompt(self._unavailable[key])
+        if operation["type"] not in _CALL_TYPES:
             return
-        count = self._counts.get(key)
-        if count is None or count < 1:
+        if self.app.console_messenger is None:
+            self.app._show_error_prompt(_NO_MESSENGER)
             return
+        if operation["type"] == "event" and operation["mode"] == "in_session":
+            self.app._show_error_prompt(IN_SESSION)
+            return
+        if operation["type"] == "rpc" and rpc_parameters_conflict(
+            self._raw_services, operation["service_name"], operation["name"]
+        ):
+            self.app._show_error_prompt(
+                "%s has two live parameter contracts" % operation["name"]
+            )
+            return
+        if operation["type"] == "event" and event_payload_conflict(
+            self._raw_services, operation["name"]
+        ):
+            self.app._show_error_prompt(
+                "%s has two live payload contracts" % operation["name"]
+            )
+            return
+        body, error = parse_request(self.request_view.text, operation["type"])
+        if error:
+            self.app._show_error_prompt(error)
+            return
+        headers, error = parse_headers(self.headers_view.text)
+        if error:
+            self.app._show_error_prompt(error)
+            return
+        user = getpass.getuser()
+        if operation["type"] == "rpc":
+            prompt = "Call %s.%s as %s ? [y/n]" % (
+                operation["service_name"],
+                operation["name"],
+                user,
+            )
+        else:
+            prompt = "Publish %s to every subscriber as %s ? [y/n]" % (
+                operation["name"],
+                user,
+            )
+        self._confirming = True
+        self._sync_call_controls()
         show_confirm(
             self.app,
             self,
-            prompt % (row["service_name"], row["name"]),
-            action,
-            {"service_name": row["service_name"], "event_name": row["event_name"]},
+            prompt,
+            "entrypoints_send",
+            {
+                "service_name": operation["service_name"],
+                "type": operation["type"],
+                "name": operation["name"],
+                "key": operation_key(operation),
+                "body": body,
+                "headers": headers,
+            },
         )
 
     @on(ConfirmPrompt.Result)
     async def on_confirm_prompt_result(self, event):
+        if event.action != "entrypoints_send":
+            return
+        self._confirming = False
         if not event.confirmed:
+            self._sync_call_controls()
             return
-        if event.action == "replay_failed":
-            await self._apply_oldest_failed(event, "replay")
-        elif event.action == "drop_failed":
-            await self._apply_oldest_failed(event, "drop")
-
-    async def _apply_oldest_failed(self, event, kind):
-        backend = self.app.services
-        if backend is None:
+        if self._sending:
             return
-        service_name = event.payload["service_name"]
-        event_name = event.payload["event_name"]
-        if kind == "replay":
-            call = backend.replay_failed_messages
-            counted = "replayed"
-            started = "Replay oldest failed message for %s %s"
-            finished = "Replayed %s failed message(s) for %s %s"
-            failed = "replay_failed_messages failed: %s"
-        else:
-            call = backend.drop_failed_messages
-            counted = "dropped"
-            started = "Drop oldest failed message for %s %s"
-            finished = "Dropped %s failed message(s) for %s %s"
-            failed = "drop_failed_messages failed: %s"
-        logging.info(started, service_name, event_name)
+        self._sending = True
+        self._sync_call_controls()
         try:
-            result = await call(service_name, event_name, 1)
-        except RpcClientError as exc:
-            if exc.code == "ENTRYPOINT_UNAVAILABLE":
-                self.app._show_error_prompt(exc.message)
-                return
-            logging.warning(failed, exc)
-            self.app._show_error_prompt(_UNREACHABLE)
-            return
-        except RpcTimeoutError:
-            self.app._show_error_prompt(_UNREACHABLE)
-            return
-        except Exception as exc:
-            logging.error(failed, exc, exc_info=True)
-            self.app._show_error_prompt(_UNREACHABLE)
-            return
-        logging.info(finished, result[counted], service_name, event_name)
-        await self.update_table()
+            await self._send(event.payload)
+        finally:
+            self._sending = False
+            self._sync_call_controls()
 
-    @on(DataTable.RowHighlighted)
-    def on_row_highlighted(self, event):
-        if self._rendering:
+    async def _send(self, payload):
+        messenger = self.app.console_messenger
+        if messenger is None:
+            self.app._show_error_prompt(_NO_MESSENGER)
             return
-        control_id = event.control.id
-        if control_id == "entrypoints_services_table":
-            self._render_entrypoints(self._selected_line_key())
-        elif control_id == "entrypoints_table":
-            self._render_message()
+        flow_id = generate_flow_id()
+        kind = payload["type"]
+        name = payload["name"]
+        service_name = payload["service_name"]
+        logging.info(
+            "Entrypoints %s %s.%s flow %s",
+            kind,
+            service_name,
+            name,
+            flow_id,
+        )
+        try:
+            if kind == "rpc":
+                shown = await messenger.call(
+                    service_name,
+                    name,
+                    extra_headers=payload["headers"],
+                    flow_id=flow_id,
+                    **payload["body"],
+                )
+            else:
+                await messenger.publish(
+                    name,
+                    payload["body"],
+                    extra_headers=payload["headers"],
+                    flow_id=flow_id,
+                )
+                shown = {"published": name}
+        except (RpcClientError, RpcServerError, RpcTimeoutError) as exc:
+            logging.warning("Entrypoints %s %s failed: %s", kind, name, exc)
+            shown = {"error": exc.code, "message": exc.message}
+        except Exception as exc:
+            logging.error(
+                "Entrypoints %s %s failed: %s", kind, name, exc, exc_info=True
+            )
+            self.app._show_error_prompt(str(exc))
+            return
+        logging.info("Entrypoints %s %s finished flow %s", kind, name, flow_id)
+        if self._selected_operation_key() == tuple(payload["key"]):
+            self.result_view.text = format_json(shown)
+        self.app._show_sticky_info("flow %s" % flow_id)
 
     async def update_table(self):
         if self.services_table is None:
@@ -282,68 +345,23 @@ class EntrypointsTab(Static):
         except Exception as exc:
             logging.error("Error getting services from backend: %s", exc, exc_info=True)
             return
+        self._raw_services = raw_services
         if self.group_filter_select is not None:
             await refresh_group_filter_options(self.app)
-        rows = build_service_rows(raw_services, self._session_group_filter())
-        counts, bodies, unavailable = await self._load_failed(backend, rows)
+        rows = build_console_rows(raw_services, self._session_group_filter())
         self._services_cache = rows
-        self._counts = counts
-        self._bodies = bodies
-        self._unavailable = unavailable
         logging.info("Entrypoints refreshed: %s service(s)", len(rows))
         self._render_services()
 
-    async def _load_failed(self, backend, rows):
-        counts = {}
-        bodies = {}
-        unavailable = {}
-        for row in rows:
-            if row["catalogue"] != "ok":
-                continue
-            seen = []
-            for entry in row["entrypoints"]:
-                if not entry["competing"]:
-                    continue
-                event_name = entry["event_name"]
-                if event_name in seen:
-                    continue
-                seen.append(event_name)
-                key = (row["service_name"], event_name)
-                try:
-                    listed = await backend.list_failed_messages(
-                        row["service_name"], event_name, 1
-                    )
-                except RpcClientError as exc:
-                    if exc.code == "ENTRYPOINT_UNAVAILABLE":
-                        logging.warning(
-                            "list_failed_messages refused for %s %s: %s",
-                            row["service_name"],
-                            event_name,
-                            exc.message,
-                        )
-                        unavailable[key] = exc.message
-                        continue
-                    logging.warning(
-                        "list_failed_messages failed for %s %s: %s",
-                        row["service_name"],
-                        event_name,
-                        exc,
-                    )
-                    self.app._show_error_prompt(_UNREACHABLE)
-                    return counts, bodies, unavailable
-                except Exception as exc:
-                    logging.warning(
-                        "list_failed_messages failed for %s %s: %s",
-                        row["service_name"],
-                        event_name,
-                        exc,
-                    )
-                    self.app._show_error_prompt(_UNREACHABLE)
-                    return counts, bodies, unavailable
-                counts[key] = listed["count"]
-                messages = listed["messages"]
-                bodies[key] = messages[0] if messages else None
-        return counts, bodies, unavailable
+    @on(DataTable.RowHighlighted)
+    def on_row_highlighted(self, event):
+        if self._rendering:
+            return
+        control_id = event.control.id
+        if control_id == "entrypoints_services_table":
+            self._render_operations(self._selected_operation_key())
+        elif control_id == "entrypoints_table":
+            self._sync_request()
 
     def _render_services(self):
         if self.services_table is None:
@@ -357,7 +375,7 @@ class EntrypointsTab(Static):
     def _render_services_body(self):
         self._ensure_columns(self.services_table, _SERVICE_HEADERS, _SERVICE_JUSTIFY)
         selected_service = self._selected_name(self.services_table, self._service_rows)
-        selected_entry = self._selected_line_key()
+        selected_operation = self._selected_operation_key()
         field, value = self._get_filter_state()
         filtered = apply_entrypoint_service_filter(self._services_cache, field, value)
         service_rows = [self._service_cells(row) for row in filtered]
@@ -373,82 +391,98 @@ class EntrypointsTab(Static):
                 filtered,
                 lambda row: row["service_name"] == selected_service,
             )
-        self._render_entrypoints(selected_entry)
+        self._render_operations(selected_operation)
 
-    def _render_entrypoints(self, restore_key=None):
+    def _render_operations(self, restore_key=None):
         if self.entrypoints_table is None:
             return
         self._ensure_columns(self.entrypoints_table, _ENTRY_HEADERS, _ENTRY_JUSTIFY)
         service = self._selected_service()
         self.entrypoints_table.clear()
-        self._entrypoint_rows = {}
+        self._operation_rows = {}
         if service:
             visible = []
-            for entry in service["entrypoints"]:
-                item = dict(entry)
+            for operation in service["operations"]:
+                item = dict(operation)
                 item["service_name"] = service["service_name"]
                 visible.append(item)
             if visible:
-                entry_rows = [self._entry_cells(entry) for entry in visible]
-                self._fit_columns(self.entrypoints_table, _ENTRY_HEADERS, entry_rows)
-                keys = self.entrypoints_table.add_rows(entry_rows)
-                for key, entry in zip(keys, visible):
-                    self._entrypoint_rows[key] = entry
+                operation_rows = [self._operation_cells(item) for item in visible]
+                self._fit_columns(
+                    self.entrypoints_table, _ENTRY_HEADERS, operation_rows
+                )
+                keys = self.entrypoints_table.add_rows(operation_rows)
+                for key, item in zip(keys, visible):
+                    self._operation_rows[key] = item
                 if restore_key is not None:
                     self._move_to(
                         self.entrypoints_table,
                         visible,
-                        lambda entry: line_key(entry) == restore_key,
+                        lambda item: operation_key(item) == restore_key,
                     )
-        self._render_message()
+        self._sync_request()
 
-    def _render_message(self):
-        if self.message_view is None:
+    def _sync_request(self):
+        operation = self._selected_operation()
+        key = None if operation is None else operation_key(operation)
+        self._sync_call_controls()
+        if key == self._request_key:
             return
-        entry = self._selected_entrypoint()
-        body = None
-        if entry and entry["competing"]:
-            body = self._bodies.get((entry["service_name"], entry["event_name"]))
-        self.message_view.text = _format_body(body)
+        self._request_key = key
+        if operation is None or operation["type"] not in _CALL_TYPES:
+            self.request_view.text = "{}"
+        else:
+            self.request_view.text = format_json(request_skeleton(operation))
+        self.result_view.text = ""
+
+    def _sync_call_controls(self):
+        operation = self._selected_operation()
+        callable_row = operation is not None and operation["type"] in _CALL_TYPES
+        if self.request_view is not None:
+            self.request_view.disabled = not callable_row
+        if self.headers_view is not None:
+            self.headers_view.disabled = not callable_row
+        locked = self._sending or self._confirming
+        self._set_send_enabled(callable_row and not locked)
 
     def _service_cells(self, row):
-        values = (
-            row["service_name"],
-            str(row["instances"]),
-            row["catalogue"],
-            service_failed_display(row, self._counts),
-        )
+        values = (row["service_name"], str(row["instances"]), row["catalogue"])
         return tuple(
             _text(value, justify) for value, justify in zip(values, _SERVICE_JUSTIFY)
         )
 
-    def _entry_cells(self, entry):
-        failed = entrypoint_failed_display(entry["service_name"], entry, self._counts)
-        if not entry["competing"]:
-            failed_cell = _na()
+    def _operation_cells(self, operation):
+        errors = errors_text(operation)
+        if errors is None:
+            errors_cell = _na()
         else:
-            failed_cell = _text(failed, "center")
+            errors_cell = _text(errors, "left")
+        description = " ".join((operation.get("description") or "").split())
+        if description:
+            description_cell = _text(description, "left")
+        else:
+            description_cell = _na()
         return (
-            _text(entry["type"], "left"),
-            _text(entry["name"], "left"),
-            _text(entry["handler"], "left"),
-            _value_or_na(entry["mode"]),
-            _value_or_na(entry["attempts"]),
-            _text(entry["declared"], "center"),
-            failed_cell,
+            _text(operation["type"], "left"),
+            _text(operation["name"], "left"),
+            _value_or_na(operation["mode"]),
+            _value_or_na(operation["attempts"]),
+            _text(operation["declared"], "center"),
+            description_cell,
+            errors_cell,
         )
 
     def _selected_service(self):
         return self._selected_row(self.services_table, self._service_rows)
 
-    def _selected_entrypoint(self):
-        return self._selected_row(self.entrypoints_table, self._entrypoint_rows)
+    def _selected_operation(self):
+        return self._selected_row(self.entrypoints_table, self._operation_rows)
 
-    def _selected_line_key(self):
-        entry = self._selected_entrypoint()
-        if not entry:
+    def _selected_operation_key(self):
+        operation = self._selected_operation()
+        if not operation:
             return None
-        return line_key(entry)
+        return operation_key(operation)
 
     def _selected_name(self, table, row_map):
         row = self._selected_row(table, row_map)
@@ -479,9 +513,6 @@ class EntrypointsTab(Static):
                 table.add_column(Text(label, justify=justify))
 
     def _fit_columns(self, table, headers, rows):
-        # Set the width before the first paint. Auto width measures the
-        # centered cells on idle, after a render has cached them clipped
-        # to the header.
         widths = [cell_len(header) for header in headers]
         for row in rows:
             for index, cell in enumerate(row):
@@ -506,12 +537,3 @@ def _value_or_na(value):
     if value:
         return _text(value, "center")
     return _na()
-
-
-def _format_body(body):
-    if body is None:
-        return ""
-    try:
-        return json.dumps(body, indent=2, sort_keys=True)
-    except TypeError:
-        return repr(body)
