@@ -28,7 +28,7 @@ class SimpleEventService:
 
     @on_event("bounded_retry_event", max_attempts=2)
     async def handle_bounded_retry(self, payload):
-        """ Handle bounded retry event."""
+        """Handle bounded retry event."""
         logging.info("Service received bounded_retry_event: %s", payload)
         logging.info(
             "The handler raises: the broker redelivers once "

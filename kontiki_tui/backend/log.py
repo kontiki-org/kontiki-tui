@@ -241,8 +241,7 @@ def get_log(
                 "-c",
                 (
                     ";UPDATE all_logs SET log_mark = 1 "
-                    "WHERE log_line >= (SELECT count(*) FROM all_logs) - %d"
-                    % max_lines
+                    "WHERE log_line >= (SELECT count(*) FROM all_logs) - %d" % max_lines
                 ),
                 "-c",
                 ":write-raw-to -",
