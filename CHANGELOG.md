@@ -1,6 +1,22 @@
 # Changelog
 
-## [Unreleased]
+## [2.2.0] 2026-12-02
+
+- Logs tab counts and slices the files opened for the current group.
+  A view shorter than `max-lines` is shown in full.
+- Example stack configs live in `examples/config`.
+- Entrypoints calls a live RPC or publishes an event from the catalogue,
+  with a JSON body and extra headers. HTTP and task rows stay listed;
+  Send, Request, Headers and Result are disabled on HTTP and task rows.
+  An event leaves Result disabled. A publish says so on the banner, with
+  the flow id, until Escape. The caller name is the OS login
+  (`kontiki-standalone-<user>`), so the hop stays in Events and Flows.
+- Replay lists retained competing messages, oldest first. `p` replays
+  the oldest of the selected pile, `d` drops it.
+- Tab order: Services, Flows, Events, Logs, Alerts, Exceptions,
+  Entrypoints, Replay, Silences, Settings.
+- Require Kontiki `>=2.6.0`. Example stack registry image is
+  `ghcr.io/kontiki-org/kontiki-registry:2.6.0`.
 
 ## [2.1.3] 2026-11-30
 

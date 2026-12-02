@@ -97,9 +97,12 @@ def test_get_log_uses_lnav_slicing_when_over_limit():
         assert out == "OK\n"
 
         called_cmd = run.call_args[0][0]
-        assert ":goto 100%" in called_cmd
-        assert ":hide-lines-before here" in called_cmd
-        assert ";UPDATE all_logs SET log_mark = 1" in called_cmd
+        assert ":goto 100%" not in called_cmd
+        assert ":hide-lines-before here" not in called_cmd
+        assert (
+            ";UPDATE all_logs SET log_mark = 1 "
+            "WHERE log_line >= (SELECT count(*) FROM all_logs) - 50"
+        ) in called_cmd
         assert ":write-raw-to -" in called_cmd
 
 
@@ -157,6 +160,49 @@ def test_python_get_log_empty_log_files_list(tmp_logs_dir: Path):
         log_files=[],
     )
     assert out == ""
+
+
+def test_lnav_log_line_count_passes_every_file():
+    with patch.object(log_backend.subprocess, "run") as run:
+        run.return_value = Mock(returncode=0, stdout=b"     n\n      12\n", stderr=b"")
+        count = log_backend._lnav_log_line_count(
+            ["logs/OrderSvc-aabbccddeeff.log", "logs/PlatformSvc-112233445566.log"]
+        )
+    cmd = run.call_args[0][0]
+    assert cmd[0:2] == ["lnav", "-n"]
+    assert "logs/OrderSvc-aabbccddeeff.log" in cmd
+    assert "logs/PlatformSvc-112233445566.log" in cmd
+    assert "logs" not in [arg for arg in cmd if arg == "logs"]
+    assert ";select count(*) as n from all_logs" in cmd
+    assert count == 12
+
+
+def test_get_log_counts_listed_files_not_the_folder_when_under_limit():
+    files = [
+        "logs/OrderSvc-aabbccddeeff.log",
+        "logs/PlatformSvc-112233445566.log",
+    ]
+    with (
+        patch.object(log_backend, "is_lnav_available", return_value=True),
+        patch.object(log_backend, "_lnav_log_line_count", return_value=10) as count,
+        patch.object(log_backend.subprocess, "run") as run,
+    ):
+        run.return_value = Mock(returncode=0, stdout=b"OK\n", stderr=b"")
+        out = log_backend.get_log(
+            pattern="",
+            log_folder="logs",
+            filter_out=[],
+            max_lines=50,
+            log_files=files,
+        )
+    assert out == "OK\n"
+    count.assert_called_once_with(files)
+    called_cmd = run.call_args[0][0]
+    assert ":write-raw-to -" not in called_cmd
+    assert ":goto 100%" not in called_cmd
+    assert "logs" not in [arg for arg in called_cmd if arg == "logs"]
+    assert files[0] in called_cmd
+    assert files[1] in called_cmd
 
 
 def test_get_log_passes_log_files_to_lnav():

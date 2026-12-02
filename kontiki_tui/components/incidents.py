@@ -77,7 +77,7 @@ def _fit_columns(table, headers, rows):
 
 class IncidentsTab(Static):
     BINDINGS = [
-        Binding("r", "refresh_incidents", description="Refresh incidents"),
+        Binding("r", "refresh_incidents", description="Refresh alerts"),
         Binding("e", "export_incident", description="Export"),
     ]
 
@@ -118,7 +118,7 @@ class IncidentsTab(Static):
                 cursor_type="row",
             )
             self.incidents_table = table
-            table.border_title = "Open incidents"
+            table.border_title = "Open alerts"
             yield table
             detail_view = TextArea(
                 id="incident_detail",
@@ -179,7 +179,7 @@ class IncidentsTab(Static):
         request_markdown_export(
             self,
             self._selected_alert(),
-            "No incident selected",
+            "No alert selected",
             incident_stem,
             render_incident,
         )

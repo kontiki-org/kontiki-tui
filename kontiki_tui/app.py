@@ -1,3 +1,4 @@
+import getpass
 import logging
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -25,6 +26,7 @@ from kontiki_tui.components.group_filter import (
 from kontiki_tui.components.incidents import IncidentsTab
 from kontiki_tui.components.log import LogTab, render_log_output
 from kontiki_tui.components.prompt import ErrorPrompt, InfoPrompt, Prompt, WarningPrompt
+from kontiki_tui.components.replay import ReplayTab
 from kontiki_tui.components.services import ServicesTab
 from kontiki_tui.components.settings import SettingsTab
 from kontiki_tui.components.silences import SilencesTab
@@ -75,6 +77,7 @@ class KontikiTuiApp(App):
     def __init__(self):
         super().__init__()
         self.messenger = None
+        self.console_messenger = None
         self._amqp_url = None
         self.conf = {}
         self.services = None
@@ -83,14 +86,19 @@ class KontikiTuiApp(App):
         self._syncing_group_filter = 0
 
     async def action_quit(self) -> None:
-        if self.messenger is not None:
-            try:
-                await self.messenger.stop()
-            except Exception as e:
-                logging.getLogger("kontiki_tui").warning(
-                    f"Error while stopping messenger during quit: {e}", exc_info=True
-                )
+        await self._stop_messenger(self.messenger)
+        await self._stop_messenger(self.console_messenger)
         self.exit()
+
+    async def _stop_messenger(self, messenger):
+        if messenger is None:
+            return
+        try:
+            await messenger.stop()
+        except Exception as e:
+            logging.getLogger("kontiki_tui").warning(
+                "Error while stopping messenger: %s", e, exc_info=True
+            )
 
     def compose(self):
         yield Header(show_clock=True)
@@ -124,6 +132,10 @@ class KontikiTuiApp(App):
 
     def _show_info_prompt(self, message: str, timeout: float = 5.0) -> None:
         self._show_prompt(message, timeout, InfoPrompt)
+
+    def _show_sticky_info(self, message: str) -> None:
+        """Info banner that stays until Escape."""
+        self._show_prompt(message, None, InfoPrompt)
 
     @work(thread=True, exclusive=True, exit_on_error=False)
     def load_logs_worker(
@@ -198,18 +210,15 @@ class KontikiTuiApp(App):
 
         # Close existing messenger only if URL changed (or if we need to recreate).
         if old_messenger is not None and url_changed:
-            try:
-                logger.info(
-                    f"AMQP URL changed from '{old_url}' to '{amqp_url}', stopping "
-                    "existing messenger."
-                )
-                await old_messenger.stop()
-            except Exception as e:
-                logger.warning(
-                    f"Error while stopping previous messenger: {e}", exc_info=True
-                )
+            logger.info(
+                f"AMQP URL changed from '{old_url}' to '{amqp_url}', stopping "
+                "existing messenger."
+            )
+            await self._stop_messenger(old_messenger)
+            await self._stop_messenger(self.console_messenger)
             # Clear the reference after stopping
             self.messenger = None
+            self.console_messenger = None
 
         # Create or re-create the messenger only if needed (no messenger yet,
         # or URL has changed).
@@ -233,6 +242,27 @@ class KontikiTuiApp(App):
                     timeout=10.0,
                 )
                 return False
+
+        if self.console_messenger is None:
+            try:
+                self.console_messenger = Messenger(
+                    amqp_url=amqp_url,
+                    standalone=True,
+                    client_name=getpass.getuser(),
+                )
+                await self.console_messenger.setup()
+            except Exception as e:
+                logger.error(
+                    "Failed to set up console messenger with URL '%s': %s",
+                    amqp_url,
+                    e,
+                    exc_info=True,
+                )
+                self.console_messenger = None
+                self._show_error_prompt(
+                    "Cannot open the console connection to the AMQP broker",
+                    timeout=10.0,
+                )
 
         # Remember the URL we successfully initialized with.
         self._amqp_url = amqp_url
@@ -287,7 +317,12 @@ class KontikiTuiApp(App):
             self.run_worker(entrypoints_tab.update_table())
             if entrypoints_tab.services_table is not None:
                 entrypoints_tab.services_table.focus()
-        elif tab_label == "Incidents":
+        elif tab_label == "Replay":
+            replay_tab = self.query_one("#replay", ReplayTab)
+            self.run_worker(replay_tab.update_table())
+            if replay_tab.messages_table is not None:
+                replay_tab.messages_table.focus()
+        elif tab_label == "Alerts":
             incidents_tab = self.query_one("#incidents", IncidentsTab)
             self.run_worker(incidents_tab.update_table())
             if incidents_tab.incidents_table is not None:
@@ -336,6 +371,8 @@ class KontikiTuiApp(App):
             self.run_worker(
                 self.query_one("#entrypoints", EntrypointsTab).update_table()
             )
+        elif pane.query(ReplayTab):
+            self.run_worker(self.query_one("#replay", ReplayTab).update_table())
         elif pane.query(IncidentsTab):
             self.run_worker(self.query_one("#incidents", IncidentsTab).update_table())
         elif pane.query(FlowsTab):

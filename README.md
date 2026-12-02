@@ -32,17 +32,6 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   ![Services tab](assets/services.png)
 
 
-- **Entrypoints**: catalogue a service exposes (events, RPC, HTTP, tasks)
-  and retained competing messages. `p` replays the oldest one, `d` drops it
-  (both confirmed). Requires Kontiki ≥2.2.0.
-
-  ![Entrypoints tab](assets/entrypoints.png)
-
-- **Incidents**: open alerts from `kontiki-monitor` and `host-check-service`.
-  Row → alert JSON. `e` exports Markdown.
-
-  ![Incidents tab](assets/incidents.png)
-
 - **Flows**: AMQP chains by `flow_id` (list + message tree). Exceptions nest
   under the hop that failed. Context records (Kontiki 2.0) are annotations
   on the tree, not hops. `e` exports the tree and matching log lines
@@ -55,15 +44,32 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
   ![Events tab](assets/events.png)
 
+- **Logs**: current instance log files under `logs.directory` (`lnav` if
+  installed). Group Select applies.
+
+  ![Logs tab](assets/logs.png)
+
+- **Alerts**: open alerts from `kontiki-monitor` and `host-check-service`.
+  Row → alert JSON. `e` exports Markdown.
+
+  ![Alerts tab](assets/incidents.png)
+
 - **Exceptions**: registry exception index. Tracebacks stay in Logs.
   `e` exports Markdown.
 
   ![Exceptions tab](assets/exceptions.png)
 
-- **Logs**: current instance log files under `logs.directory` (`lnav` if
-  installed). Group Select applies.
+- **Entrypoints**: catalogue a service exposes (events, RPC, HTTP, tasks).
+  **Send** calls an RPC or publishes an event (confirmed). HTTP and tasks
+  stay disabled. The caller name is the OS login.
 
-  ![Logs tab](assets/logs.png)
+  ![Entrypoints tab](assets/entrypoints.png)
+
+- **Replay**: retained competing messages, oldest first. `p` replays the
+  oldest of the selected pile, `d` drops it (both confirmed). Requires
+  Kontiki ≥2.2.0.
+
+  ![Replay Tab](assets/replay.png)
 
 - **Silences**: monitor mutes, including names no longer registered.
   `s` clears the selected row. Mute is set from Services.
@@ -79,7 +85,7 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
 ## Requirements
 
-- Kontiki 2.2.0
+- Kontiki 2.6.0
 - LavinMQ (AMQP 0-9-1), for example 2.11
 - **Optional**: [lnav](https://lnav.org/) for richer log filtering; without it, a built-in Python reader is used
 

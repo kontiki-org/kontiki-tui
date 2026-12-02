@@ -172,12 +172,14 @@ def _python_get_log(
     return "\n".join(collected)
 
 
-def _lnav_log_line_count(log_path: str) -> Optional[int]:
-    """Return total number of rows visible in lnav's all_logs view."""
+def _lnav_log_line_count(log_paths: list[str]) -> Optional[int]:
+    """Return the number of rows in lnav's all_logs view for these paths."""
+    if not log_paths:
+        return None
     count_cmd = [
         "lnav",
         "-n",
-        log_path,
+        *log_paths,
         "-c",
         ";select count(*) as n from all_logs",
     ]
@@ -224,31 +226,23 @@ def get_log(
         cmd.extend(["-c", rf":filter-out {f}"])
     cmd.extend(lnav_targets)
 
-    # If max_lines is set, ask lnav for the row count and only apply
-    # slicing commands when the view actually contains more than max_lines.
+    # Count the same paths the read opens. Slice only when that view
+    # is longer than max_lines. log_line is the 0-based index in the view,
+    # so the predicate keeps the last max_lines rows and matches every row
+    # when the view is shorter.
     should_slice = False
-    lnav_count_target = lnav_targets[0] if len(lnav_targets) == 1 else log_folder
     if isinstance(max_lines, int) and max_lines > 0:
-        line_count = _lnav_log_line_count(lnav_count_target)
+        line_count = _lnav_log_line_count(lnav_targets)
         should_slice = line_count is not None and line_count > max_lines
 
-    # If there are more than max_lines, restrict the view in lnav:
-    #   - goto 100%              -> go to the end of the view
-    #   - relative-goto -N       -> move up by N lines
-    #   - hide-lines-before here -> hide everything above the current position
-    #   - UPDATE log_mark        -> mark visible rows (:write-raw-to needs marks)
-    #   - write-raw-to -         -> write marked (visible) lines to stdout
     if should_slice:
         cmd.extend(
             [
                 "-c",
-                ":goto 100%",
-                "-c",
-                f":relative-goto -{max_lines}",
-                "-c",
-                ":hide-lines-before here",
-                "-c",
-                ";UPDATE all_logs SET log_mark = 1",
+                (
+                    ";UPDATE all_logs SET log_mark = 1 "
+                    "WHERE log_line >= (SELECT count(*) FROM all_logs) - %d" % max_lines
+                ),
                 "-c",
                 ":write-raw-to -",
             ]

@@ -262,7 +262,7 @@ def flow_log_instance_keys(flow):
 def render_incident(alert):
     payload = display_alert_dict(alert)
     attributes = payload.get("attributes") or {}
-    title = str(payload.get("title") or "").strip() or "Incident"
+    title = str(payload.get("title") or "").strip() or "Alert"
     body = str(payload.get("body") or "").strip() or "—"
     lines = [
         "# %s" % title,

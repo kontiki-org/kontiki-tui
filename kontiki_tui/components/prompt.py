@@ -66,8 +66,9 @@ class Prompt(Static):
         self.timeout = timeout
 
     def on_mount(self) -> None:
-        # Set a timer to remove the prompt after 5 seconds
-        self.set_timer(self.timeout, self.remove)
+        # timeout None keeps the prompt until Escape.
+        if self.timeout is not None:
+            self.set_timer(self.timeout, self.remove)
         self.focus()  # Give the focus to capture Escape
 
     def action_dismiss(self) -> None:
