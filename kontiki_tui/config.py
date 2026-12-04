@@ -15,6 +15,9 @@ BASE_CONF = {
         # Maximum number of log lines to display in the UI.
         # If not set in the user config, this default will be used.
         "max-lines": 2000,
+        # Wait this many milliseconds after the last Pattern keystroke
+        # before reloading the Logs view. 0 reloads on every keystroke.
+        "search-debounce-ms": 300,
         # Delete instance log files older than this many days.
         # Files of instances still in the registry are kept.
         "prune-after-days": 7,

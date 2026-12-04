@@ -46,9 +46,11 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
 - **Logs**: current instance log files under `logs.directory`. Records are
   merged by timestamp. The line count next to the group Select starts at
-  `logs.max-lines` (default 2000). Group Select applies. `c` deletes
-  instance log files older than `logs.prune-after-days` (default 7), after
-  confirmation. Files of instances still in the registry stay.
+  `logs.max-lines` (default 2000). Pattern waits
+  `logs.search-debounce-ms` (default 300) after the last keystroke.
+  Group Select applies. `c` deletes instance log files older than
+  `logs.prune-after-days` (default 7), after confirmation. Files of
+  instances still in the registry stay.
 
   ![Logs tab](assets/logs.png)
 

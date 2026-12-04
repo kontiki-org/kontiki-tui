@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Logs Pattern search waits `logs.search-debounce-ms` (default 300) after the
+  last keystroke before reloading.
+
 ## [2.3.2] 2026-12-04
 
 - Logs tab reads instance logs in Python and merges records by timestamp.
