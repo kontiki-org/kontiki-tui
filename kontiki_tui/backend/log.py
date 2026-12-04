@@ -332,9 +332,7 @@ def get_log(pattern, log_folder, filter_out=None, max_lines=None, log_files=None
     if pattern_re is None and not filter_res:
         kept = merged
     else:
-        kept = [
-            line for line in merged if _line_kept(line, pattern_re, filter_res)
-        ]
+        kept = [line for line in merged if _line_kept(line, pattern_re, filter_res)]
     if cap is not None:
         kept = kept[-cap:]
     return "\n".join(kept)
