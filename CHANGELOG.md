@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.3.3] 2026-12-05
+
 - Logs Pattern search waits `logs.search-debounce-ms` (default 300) after the
   last keystroke before reloading.
 
