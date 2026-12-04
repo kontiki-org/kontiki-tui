@@ -11,7 +11,7 @@ from textual.binding import Binding
 from textual.containers import Container
 from textual.widgets import Footer, Header, RichLog, TabbedContent
 
-from kontiki_tui.backend.log import get_log, is_lnav_available
+from kontiki_tui.backend.log import get_log
 from kontiki_tui.backend.services import Services
 from kontiki_tui.components.entrypoints import EntrypointsTab
 from kontiki_tui.components.events import EventsTab
@@ -31,7 +31,7 @@ from kontiki_tui.components.services import ServicesTab
 from kontiki_tui.components.settings import SettingsTab
 from kontiki_tui.components.silences import SilencesTab
 from kontiki_tui.components.tabs import KontikiTabs
-from kontiki_tui.config import BASE_CONF, CONF_FILE, load
+from kontiki_tui.config import CONF_FILE, load
 
 # -----------------------------------------------------------------------------
 
@@ -139,15 +139,16 @@ class KontikiTuiApp(App):
 
     @work(thread=True, exclusive=True, exit_on_error=False)
     def load_logs_worker(
-        self, pattern: str, exclude_noise: bool, log_files: list = None
+        self, pattern: str, exclude_noise: bool, max_lines, log_files: list = None
     ) -> None:
-        """Background worker to load logs with lnav without blocking the UI."""
+        """Background worker to load logs without blocking the UI."""
         logger = logging.getLogger("kontiki_tui")
         try:
             logger.info(
-                "load_logs_worker started (pattern=%r, exclude_noise=%s)",
+                "load_logs_worker started (pattern=%r, exclude_noise=%s, max_lines=%s)",
                 pattern,
                 exclude_noise,
+                max_lines,
             )
             logs_conf = self.conf.get("logs", {})
             log_folder = logs_conf.get("directory")
@@ -156,10 +157,6 @@ class KontikiTuiApp(App):
                 return
 
             filter_out = logs_conf.get("filter-out", []) if exclude_noise else []
-            # If not configured by the user, fall back to the default in BASE_CONF.
-            max_lines = logs_conf.get(
-                "max-lines", BASE_CONF.get("logs", {}).get("max-lines")
-            )
 
             raw_output = get_log(
                 pattern,
@@ -179,9 +176,11 @@ class KontikiTuiApp(App):
 
             self.call_from_thread(update_ui)
             logger.info(
-                "load_logs_worker finished (pattern=%r, exclude_noise=%s, bytes=%d)",
+                "load_logs_worker finished (pattern=%r, exclude_noise=%s, "
+                "max_lines=%s, bytes=%d)",
                 pattern,
                 exclude_noise,
+                max_lines,
                 len(raw_output),
             )
         except Exception as e:
@@ -189,6 +188,7 @@ class KontikiTuiApp(App):
 
     async def _init_from_conf(self):
         self.conf = load(CONF_FILE)
+        self.query_one("#log", LogTab).apply_max_lines_default(self.conf)
 
         # Initialize AMQP messenger safely to avoid crashing on bad configuration.
         try:
@@ -281,11 +281,6 @@ class KontikiTuiApp(App):
         self.sub_title = package_version("kontiki-tui")
 
         await self._init_from_conf()
-        if not is_lnav_available():
-            self._show_info_prompt(
-                "lnav is not installed: using Python log fallback (reduced filtering).",
-                timeout=8.0,
-            )
 
     def _init_default_tab_focus(self) -> None:
         """Initialize focus for the default tab (View) at startup."""
@@ -411,11 +406,17 @@ class KontikiTuiApp(App):
             log_widget.clear()
             log_widget.write("Loading logs...")
             # Resolve group-filtered file list async, then launch thread worker.
-            self.run_worker(self._start_log_worker(event.pattern, event.exclude_noise))
+            self.run_worker(
+                self._start_log_worker(
+                    event.pattern, event.exclude_noise, event.max_lines
+                )
+            )
         except Exception as e:
             logger.warning(f"Could not start log worker: {e}", exc_info=True)
 
-    async def _start_log_worker(self, pattern: str, exclude_noise: bool) -> None:
+    async def _start_log_worker(
+        self, pattern: str, exclude_noise: bool, max_lines
+    ) -> None:
         """Resolve log files for the current group_filter
         then start the thread worker."""
         logger = logging.getLogger("kontiki_tui")
@@ -440,7 +441,7 @@ class KontikiTuiApp(App):
                 )
                 log_files = None  # fall back to full folder
 
-        self.load_logs_worker(pattern, exclude_noise, log_files=log_files)
+        self.load_logs_worker(pattern, exclude_noise, max_lines, log_files=log_files)
 
     @on(SettingsTab.SettingsSave)
     async def on_settings_save(self, event: SettingsTab.SettingsSave) -> None:

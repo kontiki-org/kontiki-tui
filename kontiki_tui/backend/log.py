@@ -1,12 +1,9 @@
 import logging
 import os
 import re
-import shutil
-import subprocess
 import time
-from typing import Optional
 
-_LNAV_MISSING_WARNED = False
+_TAIL_CHUNK = 65536
 _ROTATED_LOG = re.compile(r"^(.+)\.log\.(\d+)$")
 # {service}-{12 hex}.log, numeric rotation, or dated rotation.
 _INSTANCE_LOG_FILE = re.compile(
@@ -119,14 +116,22 @@ def _record_time_prefix(text):
     return match.group(1) if match else None
 
 
+def _merge_record_lines(blocks):
+    """Flatten record blocks in chronological order.
+
+    The sort is stable: same-millisecond records keep scan order, and
+    records without a parsable timestamp stay at the end, in scan order.
+    """
+    blocks.sort(key=lambda item: (item[0] is None, item[0] or ""))
+    return [line for _timestamp, block in blocks for line in block]
+
+
 def collect_flow_log_excerpt(log_directory, flow_id, instance_keys, max_lines=2000):
     """Last ``max_lines`` of matching records, including traceback
     continuations, merged chronologically across the flow's instances.
 
     Records are collected as blocks (matching line + continuation lines
-    until the next record), then sorted by their timestamp prefix. The
-    sort is stable: same-millisecond records keep scan order, and records
-    without a parsable timestamp stay at the end, in scan order.
+    until the next record), then merged by their timestamp prefix.
     """
     flow_id = str(flow_id or "").strip()
     if not flow_id or not instance_keys:
@@ -154,43 +159,12 @@ def collect_flow_log_excerpt(log_directory, flow_id, instance_keys, max_lines=20
                         block = None
                     else:
                         block.append(text)
-    blocks.sort(key=lambda item: (item[0] is None, item[0] or ""))
-    lines = [line for _timestamp, block in blocks for line in block]
+    lines = _merge_record_lines(blocks)
     cap = max_lines if isinstance(max_lines, int) and max_lines > 0 else 2000
     return lines[-cap:]
 
 
-def is_lnav_available() -> bool:
-    return shutil.which("lnav") is not None
-
-
-def _warn_lnav_missing_once() -> None:
-    global _LNAV_MISSING_WARNED
-    if _LNAV_MISSING_WARNED:
-        return
-    logging.warning(
-        "lnav is not installed; falling back to python log reader with reduced "
-        "filtering capabilities."
-    )
-    _LNAV_MISSING_WARNED = True
-
-
-def _tail_lines(path: str, max_lines: Optional[int]) -> str:
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fid:
-            lines = fid.readlines()
-    except Exception as e:
-        logging.warning("Cannot read log file %s: %s", path, e, exc_info=True)
-        return ""
-
-    if isinstance(max_lines, int) and max_lines > 0:
-        lines = lines[-max_lines:]
-    return "".join(lines)
-
-
-def _resolve_candidate_files(
-    log_folder: str, log_files: Optional[list[str]]
-) -> list[str]:
+def _resolve_candidate_files(log_folder, log_files):
     """Return the list of log files to read.
 
     When ``log_files`` is provided (registry instances for the group), use it.
@@ -212,129 +186,148 @@ def _resolve_candidate_files(
     return []
 
 
-def _python_get_log(
-    pattern: str,
-    log_folder: str,
-    filter_out: list[str],
-    max_lines: Optional[int] = None,
-    log_files: Optional[list[str]] = None,
-) -> str:
-    candidate_files = _resolve_candidate_files(log_folder, log_files)
-    if not candidate_files:
-        return ""
+def _line_kept(text, pattern_re, filter_res):
+    if pattern_re is not None and pattern_re.search(text) is None:
+        return False
+    for regex in filter_res:
+        if regex.search(text) is not None:
+            return False
+    return True
 
+
+def _records_from_lines(lines):
+    """Group lines into (timestamp, lines) records.
+
+    A date at the start of a line opens a record. Following lines that do
+    not, such as a traceback, stay with it. Lines before the first dated
+    record form their own record and sort last.
+    """
+    records = []
+    block = None
+    for text in lines:
+        if block is None or _LOG_RECORD_START.match(text):
+            block = [text]
+            records.append((_record_time_prefix(text), block))
+        else:
+            block.append(text)
+    return records
+
+
+def _decode_chunk_lines(blob, at_start):
+    parts = blob.split(b"\n")
+    if not at_start:
+        parts = parts[1:]
+    if parts and blob.endswith(b"\n"):
+        parts.pop()
+    return [part.decode("utf-8", errors="replace") for part in parts]
+
+
+def _read_all_lines(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fid:
+            return [line.rstrip("\n") for line in fid]
+    except OSError as exc:
+        logging.warning("Cannot read log file %s: %s", path, exc)
+        return []
+
+
+def _suffix_covers(lines, min_lines, kept, seen_record):
+    if kept < min_lines or not lines:
+        return False
+    if not seen_record:
+        return True
+    return _LOG_RECORD_START.match(lines[0]) is not None
+
+
+def _read_suffix(path, min_lines, filter_res):
+    """Lines from the end of ``path``.
+
+    The window holds at least ``min_lines`` lines that pass ``filter_res``,
+    and reaches back to the start of the record that contains its first
+    line. A shorter file is returned whole.
+    """
+    try:
+        fid = open(path, "rb")
+    except OSError as exc:
+        logging.warning("Cannot read log file %s: %s", path, exc)
+        return []
+    with fid:
+        fid.seek(0, os.SEEK_END)
+        pos = fid.tell()
+        if pos == 0:
+            return []
+        pending = b""
+        lines = []
+        kept = 0
+        seen_record = False
+        while pos > 0:
+            step = min(_TAIL_CHUNK, pos)
+            pos -= step
+            fid.seek(pos)
+            blob = fid.read(step) + pending
+            if pos > 0:
+                split_at = blob.find(b"\n")
+                if split_at == -1:
+                    pending = blob
+                    continue
+                pending = blob[:split_at]
+                decoded = _decode_chunk_lines(blob, at_start=False)
+            else:
+                pending = b""
+                decoded = _decode_chunk_lines(blob, at_start=True)
+            for text in decoded:
+                if _LOG_RECORD_START.match(text):
+                    seen_record = True
+                if _line_kept(text, None, filter_res):
+                    kept += 1
+            lines = decoded + lines
+            if _suffix_covers(lines, min_lines, kept, seen_record):
+                return lines
+        if pending:
+            text = pending.decode("utf-8", errors="replace")
+            if _LOG_RECORD_START.match(text):
+                seen_record = True
+            if _line_kept(text, None, filter_res):
+                kept += 1
+            lines = [text] + lines
+        return lines
+
+
+def _lines_for_view(path, pattern_re, filter_res, cap):
+    if pattern_re is not None or cap is None:
+        return _read_all_lines(path)
+    return _read_suffix(path, cap, filter_res)
+
+
+def get_log(pattern, log_folder, filter_out=None, max_lines=None, log_files=None):
+    """Last visible lines of the opened logs, merged by record timestamp.
+
+    Without a pattern, each file is read from the end. Exclude-noise
+    patterns drop lines, and the read continues backward until the window
+    holds ``max_lines`` lines that remain, or the file starts. A pattern
+    scans each file in full. Traceback lines stay with the record they
+    follow.
+    """
+    if filter_out is None:
+        filter_out = []
+    files = _resolve_candidate_files(log_folder, log_files)
+    if not files:
+        return ""
     pattern_re = (
         re.compile(re.escape(pattern), flags=re.IGNORECASE) if pattern else None
     )
-    filter_out_res = [re.compile(item, flags=re.IGNORECASE) for item in filter_out]
-    collected = []
-
-    for file_path in candidate_files:
-        raw = _tail_lines(file_path, max_lines=max_lines)
-        if not raw:
-            continue
-        for line in raw.splitlines():
-            if pattern_re and not pattern_re.search(line):
-                continue
-            if any(regex.search(line) for regex in filter_out_res):
-                continue
-            collected.append(line)
-
-    if isinstance(max_lines, int) and max_lines > 0:
-        collected = collected[-max_lines:]
-    return "\n".join(collected)
-
-
-def _lnav_log_line_count(log_paths: list[str]) -> Optional[int]:
-    """Return the number of rows in lnav's all_logs view for these paths."""
-    if not log_paths:
-        return None
-    count_cmd = [
-        "lnav",
-        "-n",
-        *log_paths,
-        "-c",
-        ";select count(*) as n from all_logs",
+    filter_res = [re.compile(item, flags=re.IGNORECASE) for item in filter_out]
+    cap = max_lines if isinstance(max_lines, int) and max_lines > 0 else None
+    blocks = []
+    for path in files:
+        blocks.extend(
+            _records_from_lines(_lines_for_view(path, pattern_re, filter_res, cap))
+        )
+    kept = [
+        line
+        for line in _merge_record_lines(blocks)
+        if _line_kept(line, pattern_re, filter_res)
     ]
-    try:
-        count_proc = subprocess.run(
-            count_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5
-        )
-        if count_proc.returncode != 0:
-            return None
-        count_text = count_proc.stdout.decode()
-        match = re.search(r"\b(\d+)\b", count_text)
-        if match:
-            return int(match.group(1))
-        return None
-    except Exception as e:
-        logging.debug("Unable to query log line count via lnav: %s", e, exc_info=True)
-        return None
-
-
-def get_log(
-    pattern,
-    log_folder,
-    filter_out=[],
-    max_lines: Optional[int] = None,
-    log_files: Optional[list[str]] = None,
-):
-    if not is_lnav_available():
-        _warn_lnav_missing_once()
-        return _python_get_log(
-            pattern, log_folder, filter_out, max_lines=max_lines, log_files=log_files
-        )
-
-    # lnav target: explicit file list when filtered, whole folder otherwise.
-    lnav_targets = log_files if log_files is not None else [log_folder]
-    if not lnav_targets:
-        return ""
-
-    if pattern:
-        pattern = re.escape(pattern)
-        cmd = ["lnav", "-n", "-c", rf":filter-in {pattern}"]
-    else:
-        cmd = ["lnav", "-n"]
-    for f in filter_out:
-        cmd.extend(["-c", rf":filter-out {f}"])
-    cmd.extend(lnav_targets)
-
-    # Count the same paths the read opens. Slice only when that view
-    # is longer than max_lines. log_line is the 0-based index in the view,
-    # so the predicate keeps the last max_lines rows and matches every row
-    # when the view is shorter.
-    should_slice = False
-    if isinstance(max_lines, int) and max_lines > 0:
-        line_count = _lnav_log_line_count(lnav_targets)
-        should_slice = line_count is not None and line_count > max_lines
-
-    if should_slice:
-        cmd.extend(
-            [
-                "-c",
-                (
-                    ";UPDATE all_logs SET log_mark = 1 "
-                    "WHERE log_line >= (SELECT count(*) FROM all_logs) - %d" % max_lines
-                ),
-                "-c",
-                ":write-raw-to -",
-            ]
-        )
-
-    logging.info(f"lnav cmd = {cmd}")
-
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    raw_output = proc.stdout.decode()
-    stderr_text = proc.stderr.decode()
-
-    if proc.returncode == 0 and "error:" not in stderr_text.lower():
-        return raw_output
-
-    logging.warning(
-        "lnav failed (exit=%s); falling back to python log reader. stderr=%s",
-        proc.returncode,
-        stderr_text.strip() or "(empty)",
-    )
-    return _python_get_log(
-        pattern, log_folder, filter_out, max_lines=max_lines, log_files=log_files
-    )
+    if cap is not None:
+        kept = kept[-cap:]
+    return "\n".join(kept)

@@ -302,7 +302,12 @@ SettingsTab {
 
 #pattern_input {
     margin: 1;
-    width: 40%;
+    width: 50%;
+}
+
+#log_max_lines {
+    margin: 1;
+    width: 10;
 }
 
 #pattern_horizontal {

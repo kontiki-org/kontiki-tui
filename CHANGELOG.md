@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Logs tab reads instance logs in Python and merges records by timestamp.
+  The line count next to the group Select starts from `logs.max-lines`.
+- Entrypoints Description and Errors columns are centered.
+
 ## [2.3.1] 2026-12-02
 
 - Logs tab focuses the log view when opened, so `c` and `r` stay in the footer.

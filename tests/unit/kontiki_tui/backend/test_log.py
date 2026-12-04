@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 import pytest
 
@@ -14,9 +13,9 @@ def tmp_logs_dir(tmp_path: Path) -> Path:
     return d
 
 
-def test_python_get_log_ok(tmp_logs_dir: Path):
-    p = tmp_logs_dir / "a.log"
-    p.write_text(
+def test_get_log_filters_pattern_and_noise(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "a.log"
+    path.write_text(
         "\n".join(
             [
                 "INFO hello world",
@@ -28,7 +27,7 @@ def test_python_get_log_ok(tmp_logs_dir: Path):
         encoding="utf-8",
     )
 
-    out = log_backend._python_get_log(
+    out = log_backend.get_log(
         pattern="hello",
         log_folder=str(tmp_logs_dir),
         filter_out=[r"DEBUG", r"ERROR"],
@@ -37,11 +36,11 @@ def test_python_get_log_ok(tmp_logs_dir: Path):
     assert out.splitlines() == ["INFO hello world", "INFO hello again"]
 
 
-def test_python_get_log_ok_with_max_lines(tmp_logs_dir: Path):
-    p = tmp_logs_dir / "a.log"
-    p.write_text("\n".join([f"line {i}" for i in range(10)]), encoding="utf-8")
+def test_get_log_keeps_the_last_lines(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "a.log"
+    path.write_text("\n".join(["line %s" % i for i in range(10)]), encoding="utf-8")
 
-    out = log_backend._python_get_log(
+    out = log_backend.get_log(
         pattern="",
         log_folder=str(tmp_logs_dir),
         filter_out=[],
@@ -50,99 +49,163 @@ def test_python_get_log_ok_with_max_lines(tmp_logs_dir: Path):
     assert out.splitlines() == ["line 7", "line 8", "line 9"]
 
 
-def test_get_log_ko(tmp_logs_dir: Path):
-    p = tmp_logs_dir / "a.log"
-    p.write_text("hello\n", encoding="utf-8")
+def test_get_log_reads_the_tail_not_the_old_prefix(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "a.log"
+    lines = ["2026-09-19 13:29:25,%03d old" % i for i in range(1, 40)]
+    lines.append("2026-09-19 13:29:26,000 newest")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    with patch.object(log_backend, "is_lnav_available", return_value=False):
-        out = log_backend.get_log(
-            pattern="hello",
-            log_folder=str(tmp_logs_dir),
-            filter_out=[],
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=1)
+    assert out == "2026-09-19 13:29:26,000 newest"
+
+
+def test_get_log_tails_past_one_chunk(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "a.log"
+    lines = ["line %04d %s" % (index, "x" * 40) for index in range(3000)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert path.stat().st_size > log_backend._TAIL_CHUNK * 2
+
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=2000)
+    assert out.splitlines() == lines[-2000:]
+
+
+def test_get_log_dated_tail_crosses_a_chunk(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "a.log"
+    lines = []
+    for index in range(3000):
+        lines.append(
+            "2026-09-19 13:%02d:%02d,%03d %s"
+            % (index // 60, index % 60, index % 1000, "y" * 40)
         )
-    assert out.strip() == "hello"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=2000)
+    assert out.splitlines() == lines[-2000:]
 
 
-def test_get_log_uses_lnav_without_slicing_when_under_limit():
-    with (
-        patch.object(log_backend, "is_lnav_available", return_value=True),
-        patch.object(log_backend, "_lnav_log_line_count", return_value=10),
-        patch.object(log_backend.subprocess, "run") as run,
-    ):
-        run.return_value = Mock(returncode=0, stdout=b"OK\n", stderr=b"")
-        out = log_backend.get_log(
-            pattern="",
-            log_folder="logs",
-            filter_out=[],
-            max_lines=50,
+def test_get_log_merges_files_chronologically(tmp_logs_dir: Path):
+    monitor = tmp_logs_dir / "kontiki-monitor-4bda44271a11.log"
+    engine = tmp_logs_dir / "alert-engine-service-16dc66429783.log"
+    monitor.write_text(
+        "\n".join(
+            [
+                "2026-09-19 13:29:25,101 - 4bda44271a11 - INFO - publishing",
+                "2026-09-19 13:29:25,103 - 4bda44271a11 - INFO - publishing",
+                "2026-09-19 13:29:25,107 - 4bda44271a11 - INFO - publishing",
+            ]
         )
-        assert out == "OK\n"
+        + "\n",
+        encoding="utf-8",
+    )
+    engine.write_text(
+        "2026-09-19 13:29:25,105 - 16dc66429783 - INFO - received\n",
+        encoding="utf-8",
+    )
 
-        called_cmd = run.call_args[0][0]
-        assert ":write-raw-to -" not in called_cmd
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=10)
+    stamps = [line.split(" - ")[0] for line in out.splitlines()]
+    assert stamps == [
+        "2026-09-19 13:29:25,101",
+        "2026-09-19 13:29:25,103",
+        "2026-09-19 13:29:25,105",
+        "2026-09-19 13:29:25,107",
+    ]
 
 
-def test_get_log_uses_lnav_slicing_when_over_limit():
-    with (
-        patch.object(log_backend, "is_lnav_available", return_value=True),
-        patch.object(log_backend, "_lnav_log_line_count", return_value=200),
-        patch.object(log_backend.subprocess, "run") as run,
-    ):
-        run.return_value = Mock(returncode=0, stdout=b"OK\n", stderr=b"")
-        out = log_backend.get_log(
-            pattern="",
-            log_folder="logs",
-            filter_out=[],
-            max_lines=50,
+def test_get_log_keeps_traceback_with_its_record(tmp_logs_dir: Path):
+    failing = tmp_logs_dir / "ServiceA-aaaaaaaaaaaa.log"
+    later = tmp_logs_dir / "ServiceB-bbbbbbbbbbbb.log"
+    failing.write_text(
+        "\n".join(
+            [
+                "2026-09-19 13:29:25,100 - a - ERROR - boom",
+                "Traceback (most recent call last):",
+                "ValueError: boom",
+            ]
         )
-        assert out == "OK\n"
+        + "\n",
+        encoding="utf-8",
+    )
+    later.write_text(
+        "2026-09-19 13:29:25,200 - b - INFO - after\n",
+        encoding="utf-8",
+    )
 
-        called_cmd = run.call_args[0][0]
-        assert ":goto 100%" not in called_cmd
-        assert ":hide-lines-before here" not in called_cmd
-        assert (
-            ";UPDATE all_logs SET log_mark = 1 "
-            "WHERE log_line >= (SELECT count(*) FROM all_logs) - 50"
-        ) in called_cmd
-        assert ":write-raw-to -" in called_cmd
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=10)
+    assert out.splitlines() == [
+        "2026-09-19 13:29:25,100 - a - ERROR - boom",
+        "Traceback (most recent call last):",
+        "ValueError: boom",
+        "2026-09-19 13:29:25,200 - b - INFO - after",
+    ]
 
 
-def test_get_log_falls_back_to_python_when_lnav_stderr_has_error(tmp_logs_dir):
-    p = tmp_logs_dir / "a.log"
-    p.write_text("line 1\nline 2\nline 3\n", encoding="utf-8")
-
-    with (
-        patch.object(log_backend, "is_lnav_available", return_value=True),
-        patch.object(log_backend, "_lnav_log_line_count", return_value=10),
-        patch.object(log_backend.subprocess, "run") as run,
-    ):
-        run.return_value = Mock(
-            returncode=0,
-            stdout=b"",
-            stderr=b"error: no lines marked to write, use 'm' to mark lines\n",
+def test_get_log_caps_a_record_split_by_the_window(tmp_logs_dir: Path):
+    path = tmp_logs_dir / "ServiceA-aaaaaaaaaaaa.log"
+    path.write_text(
+        "\n".join(
+            [
+                "2026-09-19 13:29:25,100 - a - ERROR - boom",
+                "Traceback (most recent call last):",
+                "ValueError: boom",
+                "2026-09-19 13:29:25,200 - b - INFO - after",
+            ]
         )
-        out = log_backend.get_log(
-            pattern="",
-            log_folder=str(tmp_logs_dir),
-            filter_out=[],
-            max_lines=50,
-        )
-    assert out.splitlines() == ["line 1", "line 2", "line 3"]
+        + "\n",
+        encoding="utf-8",
+    )
+
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=2)
+    assert out.splitlines() == [
+        "ValueError: boom",
+        "2026-09-19 13:29:25,200 - b - INFO - after",
+    ]
 
 
-# ---------------------------------------------------------------------------
-# log_files parameter (group-filtered list)
-# ---------------------------------------------------------------------------
+def test_get_log_exclude_noise_reads_past_the_noisy_tail(tmp_logs_dir: Path):
+    lines = ["2026-09-19 13:29:25,001 keep"]
+    lines.extend(
+        "2026-09-19 13:29:25,%03d DEBUG noise" % index for index in range(2, 30)
+    )
+    (tmp_logs_dir / "a.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    out = log_backend.get_log("", str(tmp_logs_dir), [r"DEBUG"], max_lines=1)
+    assert out == "2026-09-19 13:29:25,001 keep"
 
 
-def test_python_get_log_with_log_files(tmp_logs_dir: Path):
+def test_get_log_pattern_searches_the_whole_file(tmp_logs_dir: Path):
+    lines = ["2026-09-19 13:29:25,001 needle here"]
+    lines.extend("2026-09-19 13:29:25,%03d other" % index for index in range(2, 20))
+    (tmp_logs_dir / "a.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    out = log_backend.get_log("needle", str(tmp_logs_dir), [], max_lines=1)
+    assert out == "2026-09-19 13:29:25,001 needle here"
+
+
+def test_get_log_same_millisecond_keeps_file_order(tmp_logs_dir: Path):
+    (tmp_logs_dir / "ServiceA-aaaaaaaaaaaa.log").write_text(
+        "2026-09-19 13:29:25,100 - a - INFO - first\n",
+        encoding="utf-8",
+    )
+    (tmp_logs_dir / "ServiceB-bbbbbbbbbbbb.log").write_text(
+        "2026-09-19 13:29:25,100 - b - INFO - second\n",
+        encoding="utf-8",
+    )
+
+    out = log_backend.get_log("", str(tmp_logs_dir), [], max_lines=10)
+    assert out.splitlines() == [
+        "2026-09-19 13:29:25,100 - a - INFO - first",
+        "2026-09-19 13:29:25,100 - b - INFO - second",
+    ]
+
+
+def test_get_log_with_log_files(tmp_logs_dir: Path):
     biz = tmp_logs_dir / "OrderSvc-aabbccddeeff.log"
     plat = tmp_logs_dir / "PlatformSvc-112233445566.log"
     biz.write_text("biz line\n", encoding="utf-8")
     plat.write_text("plat line\n", encoding="utf-8")
 
-    # Only pass the business file.
-    out = log_backend._python_get_log(
+    out = log_backend.get_log(
         pattern="",
         log_folder=str(tmp_logs_dir),
         filter_out=[],
@@ -152,76 +215,15 @@ def test_python_get_log_with_log_files(tmp_logs_dir: Path):
     assert "plat line" not in out
 
 
-def test_python_get_log_empty_log_files_list(tmp_logs_dir: Path):
+def test_get_log_empty_log_files_list(tmp_logs_dir: Path):
     (tmp_logs_dir / "a.log").write_text("something\n", encoding="utf-8")
-    out = log_backend._python_get_log(
+    out = log_backend.get_log(
         pattern="",
         log_folder=str(tmp_logs_dir),
         filter_out=[],
         log_files=[],
     )
     assert out == ""
-
-
-def test_lnav_log_line_count_passes_every_file():
-    with patch.object(log_backend.subprocess, "run") as run:
-        run.return_value = Mock(returncode=0, stdout=b"     n\n      12\n", stderr=b"")
-        count = log_backend._lnav_log_line_count(
-            ["logs/OrderSvc-aabbccddeeff.log", "logs/PlatformSvc-112233445566.log"]
-        )
-    cmd = run.call_args[0][0]
-    assert cmd[0:2] == ["lnav", "-n"]
-    assert "logs/OrderSvc-aabbccddeeff.log" in cmd
-    assert "logs/PlatformSvc-112233445566.log" in cmd
-    assert "logs" not in [arg for arg in cmd if arg == "logs"]
-    assert ";select count(*) as n from all_logs" in cmd
-    assert count == 12
-
-
-def test_get_log_counts_listed_files_not_the_folder_when_under_limit():
-    files = [
-        "logs/OrderSvc-aabbccddeeff.log",
-        "logs/PlatformSvc-112233445566.log",
-    ]
-    with (
-        patch.object(log_backend, "is_lnav_available", return_value=True),
-        patch.object(log_backend, "_lnav_log_line_count", return_value=10) as count,
-        patch.object(log_backend.subprocess, "run") as run,
-    ):
-        run.return_value = Mock(returncode=0, stdout=b"OK\n", stderr=b"")
-        out = log_backend.get_log(
-            pattern="",
-            log_folder="logs",
-            filter_out=[],
-            max_lines=50,
-            log_files=files,
-        )
-    assert out == "OK\n"
-    count.assert_called_once_with(files)
-    called_cmd = run.call_args[0][0]
-    assert ":write-raw-to -" not in called_cmd
-    assert ":goto 100%" not in called_cmd
-    assert "logs" not in [arg for arg in called_cmd if arg == "logs"]
-    assert files[0] in called_cmd
-    assert files[1] in called_cmd
-
-
-def test_get_log_passes_log_files_to_lnav():
-    with (
-        patch.object(log_backend, "is_lnav_available", return_value=True),
-        patch.object(log_backend, "_lnav_log_line_count", return_value=5),
-        patch.object(log_backend.subprocess, "run") as run,
-    ):
-        run.return_value = Mock(returncode=0, stdout=b"ok\n", stderr=b"")
-        log_backend.get_log(
-            pattern="",
-            log_folder="logs",
-            filter_out=[],
-            log_files=["logs/OrderSvc-aabbccddeeff.log"],
-        )
-        called_cmd = run.call_args[0][0]
-        assert "logs/OrderSvc-aabbccddeeff.log" in called_cmd
-        assert "logs" not in [arg for arg in called_cmd if arg == "logs"]
 
 
 def test_instance_log_files_numeric_rotations_oldest_first(tmp_logs_dir: Path):
