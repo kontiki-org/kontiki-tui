@@ -44,7 +44,7 @@ _ENTRY_HEADERS = (
     "Description",
     "Errors",
 )
-_ENTRY_JUSTIFY = ("left", "left", "center", "center", "center", "left", "left")
+_ENTRY_JUSTIFY = ("left", "left", "center", "center", "center", "center", "center")
 _CALL_TYPES = ("rpc", "event")
 _FIELD_OPTIONS = [
     ("All", "all"),
@@ -465,10 +465,10 @@ class EntrypointsTab(Static):
         if errors is None:
             errors_cell = _na()
         else:
-            errors_cell = _text(errors, "left")
+            errors_cell = _text(errors, "center")
         description = " ".join((operation.get("description") or "").split())
         if description:
-            description_cell = _text(description, "left")
+            description_cell = _text(description, "center")
         else:
             description_cell = _na()
         return (

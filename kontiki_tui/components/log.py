@@ -30,6 +30,17 @@ from kontiki_tui.config import BASE_CONF
 # -----------------------------------------------------------------------------
 
 
+def configured_max_lines(conf):
+    """Line count shown when the Logs field still has its default."""
+    logs_conf = (conf or {}).get("logs") or {}
+    if "max-lines" not in logs_conf:
+        return BASE_CONF["logs"]["max-lines"]
+    value = logs_conf["max-lines"]
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return BASE_CONF["logs"]["max-lines"]
+    return value
+
+
 def render_log_output(raw_output, pattern, widget):
     """Render raw log output into the given widget, with optional highlighting."""
     widget.clear()
@@ -57,15 +68,17 @@ class LogTab(Static):
     ]
 
     class UpdateLog(Message):
-        def __init__(self, pattern, exclude_noise):
+        def __init__(self, pattern, exclude_noise, max_lines):
             super().__init__()
             self.pattern = pattern
             self.exclude_noise = exclude_noise
+            self.max_lines = max_lines
 
     def __init__(self, id_="log"):
         super().__init__(id=id_)
         self.border_title = "Logs"
         self.group_filter_select = None
+        self._max_lines_default = None
 
     def compose(self):
         rich = RichLog(id="logs", highlight=True, auto_scroll=True, markup=True)
@@ -76,6 +89,8 @@ class LogTab(Static):
                 Input(placeholder="Pattern to search", id="pattern_input"),
                 Label("exclude noise:", id="noise_label"),
                 Switch(value=False, id="noise_switch"),
+                Label("Lines:"),
+                Input(id="log_max_lines"),
                 label,
                 select,
                 id="pattern_horizontal",
@@ -84,13 +99,46 @@ class LogTab(Static):
             id="log_vertical",
         )
 
-    def on_input_changed(self, event: Input.Changed) -> None:
+    def apply_max_lines_default(self, conf):
+        """Show the configured line count until the field is edited."""
+        default = configured_max_lines(conf)
+        field = self.query_one("#log_max_lines", Input)
+        current = field.value.strip()
+        previous = self._max_lines_default
+        if previous is None or current == "" or current == str(previous):
+            with field.prevent(Input.Changed):
+                field.value = str(default)
+        self._max_lines_default = default
+
+    def _selected_max_lines(self):
+        raw = self.query_one("#log_max_lines", Input).value.strip()
+        if raw.isdigit():
+            value = int(raw)
+            if value > 0:
+                return value
+        if self._max_lines_default:
+            return self._max_lines_default
+        return BASE_CONF["logs"]["max-lines"]
+
+    def _post_log_update(self):
+        pattern = self.query_one("#pattern_input", Input).value.strip()
         exclude_noise = self.query_one("#noise_switch", Switch).value
-        self.post_message(self.UpdateLog(event.value.strip(), exclude_noise))
+        self.post_message(
+            self.UpdateLog(pattern, exclude_noise, self._selected_max_lines())
+        )
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "log_max_lines":
+            raw = event.value.strip()
+            if raw.isdigit() and int(raw) > 0:
+                self._post_log_update()
+            return
+        if event.input.id != "pattern_input":
+            return
+        self._post_log_update()
 
     def on_switch_changed(self, event):
-        value = self.query_one("#pattern_input", Input).value
-        self.post_message(self.UpdateLog(value.strip(), event.value))
+        self._post_log_update()
 
     @on(Select.Changed)
     def on_group_filter_select_changed(self, event: Select.Changed) -> None:
@@ -111,9 +159,7 @@ class LogTab(Static):
             await refresh_group_filter_options(self.app)
 
     def action_refresh_logs(self) -> None:
-        pattern_input = self.query_one("#pattern_input", Input).value
-        exclude_noise = self.query_one("#noise_switch", Switch).value
-        self.post_message(self.UpdateLog(pattern_input.strip(), exclude_noise))
+        self._post_log_update()
 
     async def action_prune_logs(self) -> None:
         logger = logging.getLogger("kontiki_tui")

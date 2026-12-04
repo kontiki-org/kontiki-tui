@@ -44,10 +44,11 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
   ![Events tab](assets/events.png)
 
-- **Logs**: current instance log files under `logs.directory` (`lnav` if
-  installed). Group Select applies. `c` deletes instance log files older
-  than `logs.prune-after-days` (default 7), after confirmation. Files of
-  instances still in the registry stay.
+- **Logs**: current instance log files under `logs.directory`. Records are
+  merged by timestamp. The line count next to the group Select starts at
+  `logs.max-lines` (default 2000). Group Select applies. `c` deletes
+  instance log files older than `logs.prune-after-days` (default 7), after
+  confirmation. Files of instances still in the registry stay.
 
   ![Logs tab](assets/logs.png)
 
@@ -89,7 +90,6 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
 - Kontiki 2.6.0
 - LavinMQ (AMQP 0-9-1), for example 2.11
-- **Optional**: [lnav](https://lnav.org/) for richer log filtering; without it, a built-in Python reader is used
 
 ## Quickstart
 
