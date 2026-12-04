@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.3.2] 2026-12-04
+
 - Logs tab reads instance logs in Python and merges records by timestamp.
   The line count next to the group Select starts from `logs.max-lines`.
 - Entrypoints Description and Errors columns are centered.
