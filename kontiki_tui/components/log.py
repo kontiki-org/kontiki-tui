@@ -41,6 +41,17 @@ def configured_max_lines(conf):
     return value
 
 
+def configured_search_debounce_ms(conf):
+    """Milliseconds to wait after Pattern keystrokes before reloading."""
+    logs_conf = (conf or {}).get("logs") or {}
+    if "search-debounce-ms" not in logs_conf:
+        return BASE_CONF["logs"]["search-debounce-ms"]
+    value = logs_conf["search-debounce-ms"]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return BASE_CONF["logs"]["search-debounce-ms"]
+    return value
+
+
 def render_log_output(raw_output, pattern, widget):
     """Render raw log output into the given widget, with optional highlighting."""
     widget.clear()
@@ -79,6 +90,7 @@ class LogTab(Static):
         self.border_title = "Logs"
         self.group_filter_select = None
         self._max_lines_default = None
+        self._pattern_timer = None
 
     def compose(self):
         rich = RichLog(id="logs", highlight=True, auto_scroll=True, markup=True)
@@ -120,12 +132,27 @@ class LogTab(Static):
             return self._max_lines_default
         return BASE_CONF["logs"]["max-lines"]
 
+    def _cancel_pattern_timer(self):
+        timer = self._pattern_timer
+        self._pattern_timer = None
+        if timer is not None:
+            timer.stop()
+
     def _post_log_update(self):
+        self._cancel_pattern_timer()
         pattern = self.query_one("#pattern_input", Input).value.strip()
         exclude_noise = self.query_one("#noise_switch", Switch).value
         self.post_message(
             self.UpdateLog(pattern, exclude_noise, self._selected_max_lines())
         )
+
+    def _schedule_pattern_update(self):
+        delay_ms = configured_search_debounce_ms(getattr(self.app, "conf", None))
+        self._cancel_pattern_timer()
+        if delay_ms == 0:
+            self._post_log_update()
+            return
+        self._pattern_timer = self.set_timer(delay_ms / 1000.0, self._post_log_update)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "log_max_lines":
@@ -135,7 +162,7 @@ class LogTab(Static):
             return
         if event.input.id != "pattern_input":
             return
-        self._post_log_update()
+        self._schedule_pattern_update()
 
     def on_switch_changed(self, event):
         self._post_log_update()

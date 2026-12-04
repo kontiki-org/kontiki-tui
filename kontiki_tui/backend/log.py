@@ -231,12 +231,11 @@ def _read_all_lines(path):
         return []
 
 
-def _suffix_covers(lines, min_lines, kept, seen_record):
-    if kept < min_lines or not lines:
-        return False
-    if not seen_record:
-        return True
-    return _LOG_RECORD_START.match(lines[0]) is not None
+def _flatten_tail_chunks(chunks):
+    lines = []
+    for chunk in reversed(chunks):
+        lines.extend(chunk)
+    return lines
 
 
 def _read_suffix(path, min_lines, filter_res):
@@ -257,7 +256,8 @@ def _read_suffix(path, min_lines, filter_res):
         if pos == 0:
             return []
         pending = b""
-        lines = []
+        chunks = []
+        first_line = None
         kept = 0
         seen_record = False
         while pos > 0:
@@ -280,17 +280,22 @@ def _read_suffix(path, min_lines, filter_res):
                     seen_record = True
                 if _line_kept(text, None, filter_res):
                     kept += 1
-            lines = decoded + lines
-            if _suffix_covers(lines, min_lines, kept, seen_record):
-                return lines
+            if decoded:
+                chunks.append(decoded)
+                first_line = decoded[0]
+            if kept >= min_lines:
+                if not seen_record:
+                    return _flatten_tail_chunks(chunks)
+                if first_line and _LOG_RECORD_START.match(first_line):
+                    return _flatten_tail_chunks(chunks)
         if pending:
             text = pending.decode("utf-8", errors="replace")
             if _LOG_RECORD_START.match(text):
                 seen_record = True
             if _line_kept(text, None, filter_res):
                 kept += 1
-            lines = [text] + lines
-        return lines
+            chunks.append([text])
+        return _flatten_tail_chunks(chunks)
 
 
 def _lines_for_view(path, pattern_re, filter_res, cap):
@@ -323,11 +328,13 @@ def get_log(pattern, log_folder, filter_out=None, max_lines=None, log_files=None
         blocks.extend(
             _records_from_lines(_lines_for_view(path, pattern_re, filter_res, cap))
         )
-    kept = [
-        line
-        for line in _merge_record_lines(blocks)
-        if _line_kept(line, pattern_re, filter_res)
-    ]
+    merged = _merge_record_lines(blocks)
+    if pattern_re is None and not filter_res:
+        kept = merged
+    else:
+        kept = [
+            line for line in merged if _line_kept(line, pattern_re, filter_res)
+        ]
     if cap is not None:
         kept = kept[-cap:]
     return "\n".join(kept)
