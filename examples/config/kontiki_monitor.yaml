@@ -17,3 +17,5 @@ kontiki-monitor:
       min_active: 1
     email-notifier-service:
       min_active: 1
+    kontiki-observer:
+      min_active: 1

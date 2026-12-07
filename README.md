@@ -59,6 +59,10 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
   ![Alerts tab](assets/incidents.png)
 
+- **AI Reports**: journal of `kontiki-observer` when a live instance exposes
+  `list_reports` and `get_report`. The tab sits before Exceptions. `a` starts
+  a manual reading. The service is in [`observer/`](observer/README.md).
+
 - **Exceptions**: registry exception index. Tracebacks stay in Logs.
   `e` exports Markdown.
 
@@ -112,6 +116,11 @@ make run
 ```
 
 ### Test stack (LavinMQ + GHCR registry, monitor, Boomerang + example services)
+
+`kontiki-observer` is built from [`observer/`](observer/README.md) and started
+with the stack. Its config is `examples/config/observer.yaml`. Peer `ai` is
+`kontiki-ai`, which this stack does not run. `make test-observer` runs the
+service integration tests.
 
 In one terminal:
 

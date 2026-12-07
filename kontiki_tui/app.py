@@ -4,14 +4,15 @@ from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Type
 
-from kontiki.messaging import Messenger
+from kontiki.messaging import Messenger, RpcClientError, RpcServerError, RpcTimeoutError
 from textual import on, work
 from textual.app import App
 from textual.binding import Binding
 from textual.containers import Container
-from textual.widgets import Footer, Header, RichLog, TabbedContent
+from textual.widgets import Footer, Header, RichLog, TabbedContent, TabPane
 
 from kontiki_tui.backend.log import get_log
+from kontiki_tui.backend.reports import find_observer
 from kontiki_tui.backend.services import Services
 from kontiki_tui.components.entrypoints import EntrypointsTab
 from kontiki_tui.components.events import EventsTab
@@ -27,6 +28,7 @@ from kontiki_tui.components.incidents import IncidentsTab
 from kontiki_tui.components.log import LogTab, render_log_output
 from kontiki_tui.components.prompt import ErrorPrompt, InfoPrompt, Prompt, WarningPrompt
 from kontiki_tui.components.replay import ReplayTab
+from kontiki_tui.components.reports import ReportsTab
 from kontiki_tui.components.services import ServicesTab
 from kontiki_tui.components.settings import SettingsTab
 from kontiki_tui.components.silences import SilencesTab
@@ -81,6 +83,8 @@ class KontikiTuiApp(App):
         self._amqp_url = None
         self.conf = {}
         self.services = None
+        self.reports_service = None
+        self._reports_tab_added = False
         # Session group filter (Selects sync on this).
         self.group_filter = "all"
         self._syncing_group_filter = 0
@@ -269,6 +273,7 @@ class KontikiTuiApp(App):
 
         self.services = Services(self.messenger)
         await refresh_group_filter_options(self)
+        await self._maybe_add_reports_tab()
 
         # Initialize focus for the default tab (View) after configuration load
         # to avoid focus conflicts during mount
@@ -322,6 +327,11 @@ class KontikiTuiApp(App):
             self.run_worker(incidents_tab.update_table())
             if incidents_tab.incidents_table is not None:
                 incidents_tab.incidents_table.focus()
+        elif tab_label == "AI Analysis":
+            reports_tab = self.query_one("#reports", ReportsTab)
+            self.run_worker(reports_tab.update_table())
+            if reports_tab.reports_table is not None:
+                reports_tab.reports_table.focus()
         elif tab_label == "Flows":
             flows_tab = self.query_one("#flows", FlowsTab)
             self.run_worker(flows_tab.update_table())
@@ -347,6 +357,28 @@ class KontikiTuiApp(App):
             if silences_tab.silences_table is not None:
                 silences_tab.silences_table.focus()
 
+    async def _maybe_add_reports_tab(self):
+        """Insert AI Analysis before Exceptions when a live observer is registered."""
+        if self._reports_tab_added or self.services is None:
+            return
+        try:
+            raw_services = await self.services.get_services()
+        except (RpcClientError, RpcServerError, RpcTimeoutError) as exc:
+            logger.warning("reports discovery failed: %s", exc)
+            return
+        name = find_observer(raw_services)
+        if not name:
+            return
+        tabbed = self.query_one("#kontiki_tabs", TabbedContent)
+        exceptions = self.query_one("#exceptions", ExceptionsTab)
+        await tabbed.add_pane(
+            TabPane("AI Analysis", ReportsTab(id_="reports")),
+            before=exceptions.parent.id,
+        )
+        self.reports_service = name
+        self._reports_tab_added = True
+        logger.info("AI Analysis tab for %s", name)
+
     async def _refresh_logs_tab(self, log_tab: LogTab) -> None:
         await log_tab.prepare_group_filter_options()
         log_tab.action_refresh_logs()
@@ -371,6 +403,8 @@ class KontikiTuiApp(App):
             self.run_worker(self.query_one("#replay", ReplayTab).update_table())
         elif pane.query(IncidentsTab):
             self.run_worker(self.query_one("#incidents", IncidentsTab).update_table())
+        elif pane.query(ReportsTab):
+            self.run_worker(self.query_one("#reports", ReportsTab).update_table())
         elif pane.query(FlowsTab):
             self.run_worker(self.query_one("#flows", FlowsTab).update_table())
         elif pane.query(EventsTab):

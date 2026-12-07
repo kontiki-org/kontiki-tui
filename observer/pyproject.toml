@@ -1,0 +1,35 @@
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "kontiki-observer"
+version = "0.6.0"
+description = "Kontiki service: mesh readings."
+authors = ["Kontiki contributors"]
+readme = "README.md"
+packages = [{ include = "kontiki_observer" }]
+license = "Apache-2.0"
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.16"
+kontiki = "==2.7.0"
+
+[tool.poetry.group.dev.dependencies]
+black = "^23.0.0"
+isort = "^5.12.0"
+flake8 = "^7.0.0"
+behave = "^1.2.6"
+
+[tool.poetry.scripts]
+kontiki-observer = "kontiki_observer.main:run"
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+
+[tool.isort]
+profile = "black"
+multi_line_output = 3
+line_length = 88
+known_first_party = ["kontiki_observer"]
