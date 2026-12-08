@@ -14,10 +14,6 @@ For changes in **this repo**, please:
 make install
 make test
 make lint
-make test-observer
 ```
-
-`make test` and `make lint` cover the TUI. `make test-observer` covers the
-service in `observer/` (Behave, its own Poetry project).
 
 By contributing, you agree your contribution is licensed under the same terms as this project ([Apache License 2.0](LICENSE)).

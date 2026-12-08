@@ -144,6 +144,18 @@ def test_report_body_for_ready_pending_and_failed():
     failed["message"] = "too long"
     assert report_body(failed) == ("auto · earth\n\nMAX_RUN_SECONDS\n\ntoo long")
 
+    refined = _report(
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "refine",
+        "system",
+        "ready",
+    )
+    refined["parent_id"] = RUN
+    refined["synthesis"] = "The hole is on catalog."
+    assert report_body(refined) == (
+        "refine · system\nParent 3f2a1c8e9b0d\n\nThe hole is on catalog."
+    )
+
 
 def test_report_export_stem_and_markdown():
     report = _report(RUN, "auto", "system", "ready", at="2026-12-06T08:01:02Z")

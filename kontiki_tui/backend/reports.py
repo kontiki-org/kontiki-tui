@@ -119,7 +119,11 @@ def report_summary(report):
 
 def report_body(report):
     """Report pane: summary, then synthesis, the run line, or the error."""
-    lines = [report_summary(report), ""]
+    lines = [report_summary(report)]
+    parent_id = report.get("parent_id")
+    if parent_id:
+        lines.append("Parent %s" % short_instance_id(parent_id))
+    lines.append("")
     status = report["status"]
     if status == "pending":
         lines.append("Run %s in progress." % short_instance_id(report["id"]))

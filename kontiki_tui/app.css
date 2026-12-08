@@ -305,6 +305,43 @@ View Tab - Split Layout
     overflow-y: auto;
 }
 
+#refine_screen {
+    align: center middle;
+}
+
+#refine_dialog {
+    width: 72;
+    height: auto;
+    border: round darkgrey;
+    background: $surface;
+    padding: 0 1;
+}
+
+#refine_dialog > Label {
+    height: 1;
+    margin: 0 0 1 0;
+}
+
+#refine_instructions {
+    height: 5;
+    margin: 0;
+}
+
+#refine_error {
+    height: 1;
+    margin: 0;
+    color: $error;
+}
+
+#refine_actions {
+    height: 3;
+    margin: 0;
+}
+
+#refine_cancel {
+    dock: right;
+}
+
 #service_config {
     height: 1fr;
     width: 100%;

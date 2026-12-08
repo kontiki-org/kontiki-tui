@@ -7,7 +7,17 @@ from rich.text import Text
 from textual import on
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Input, Label, Markdown, Select, Static
+from textual.screen import ModalScreen
+from textual.widgets import (
+    Button,
+    DataTable,
+    Input,
+    Label,
+    Markdown,
+    Select,
+    Static,
+    TextArea,
+)
 
 from kontiki_tui.backend.export import render_report, report_stem
 from kontiki_tui.backend.reports import (
@@ -53,9 +63,54 @@ _INSTRUCTIONS = 1
 _RPC_ERRORS = (RpcClientError, RpcServerError, RpcTimeoutError)
 
 
+class RefineDialog(ModalScreen):
+    """New mission for one ready report."""
+
+    BINDINGS = [
+        Binding("escape", "cancel_refine", "Cancel"),
+    ]
+
+    def __init__(self, run_id):
+        super().__init__(id="refine_screen")
+        self._run_id = run_id
+
+    def compose(self):
+        with Vertical(id="refine_dialog"):
+            yield Label("Instructions")
+            yield TextArea(
+                id="refine_instructions",
+                placeholder="for this revision",
+            )
+            yield Static("", id="refine_error")
+            with Horizontal(id="refine_actions"):
+                yield Button("Refine", id="refine_submit", variant="primary")
+                yield Button("Cancel", id="refine_cancel", variant="error")
+
+    def on_mount(self):
+        self.query_one("#refine_instructions", TextArea).focus()
+
+    @on(Button.Pressed)
+    def on_button_pressed(self, event):
+        if event.button.id == "refine_cancel":
+            self.action_cancel_refine()
+        elif event.button.id == "refine_submit":
+            self._submit()
+
+    def action_cancel_refine(self):
+        self.dismiss(None)
+
+    def _submit(self):
+        instructions = self.query_one("#refine_instructions", TextArea).text.strip()
+        if instructions == "":
+            self.query_one("#refine_error", Static).update("Instructions are empty.")
+            return
+        self.dismiss({"run_id": self._run_id, "instructions": instructions})
+
+
 class ReportsTab(Static):
     BINDINGS = [
         Binding("r", "refresh_reports", "Refresh"),
+        Binding("m", "refine_report", "Refine"),
         Binding("e", "export_report", "Export"),
     ]
 
@@ -158,6 +213,39 @@ class ReportsTab(Static):
             report_stem,
             render_report,
         )
+
+    def action_refine_report(self):
+        row = self._row_by_id(self._selected_id)
+        if row is None:
+            self.app._show_error_prompt("No report selected")
+            return
+        if row.get("status") != "ready":
+            logging.warning("refine refused status=%s", row.get("status"))
+            self.app._show_error_prompt("Report is not ready.")
+            return
+        self.app.push_screen(
+            RefineDialog(row["id"]),
+            self._on_refine,
+        )
+
+    def _on_refine(self, result):
+        if not result:
+            return
+        self.run_worker(self._run_refine(result["run_id"], result["instructions"]))
+
+    async def _run_refine(self, run_id, instructions):
+        flow_id = generate_flow_id()
+        logging.info("refine parent=%s flow=%s", run_id, flow_id)
+        result = await self._rpc(
+            "refine",
+            run_id=run_id,
+            instructions=instructions,
+            flow_id=flow_id,
+        )
+        if result is None:
+            return
+        self._prefer_id = result["id"]
+        await self.update_table()
 
     async def action_analyze(self):
         group = current_group_filter(self.app)
@@ -325,7 +413,7 @@ class ReportsTab(Static):
             logging.warning("reports %s failed: %s", method, exc)
             if token is not None and token != self._load_token:
                 return None
-            if method == "analyze":
+            if method in ("analyze", "refine"):
                 message = exc.message or "%s unreachable" % service
                 self.app._show_error_prompt(message)
             else:

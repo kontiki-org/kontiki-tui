@@ -6,7 +6,7 @@ from textual.app import App
 from textual.containers import Container
 from textual.widgets import Button
 
-from kontiki_tui.components.reports import ReportsTab
+from kontiki_tui.components.reports import RefineDialog, ReportsTab
 
 _CSS = Path(__file__).resolve().parents[4] / "kontiki_tui" / "app.css"
 
@@ -61,6 +61,23 @@ class _Messenger:
             )
             self.reports.insert(0, pending)
             self.details[PENDING] = _detail(pending, synthesis=None)
+            return {"id": PENDING}
+        if method == "refine":
+            parent = self.details[kwargs["run_id"]]
+            child = _summary(
+                PENDING,
+                "refine",
+                parent["scope"]["kind"],
+                "pending",
+                name=parent["scope"].get("name"),
+                window=parent["window"],
+                prompt=kwargs["instructions"],
+            )
+            child["parent_id"] = kwargs["run_id"]
+            self.reports.insert(0, child)
+            detail = _detail(child, synthesis=None)
+            detail["parent_id"] = kwargs["run_id"]
+            self.details[PENDING] = detail
             return {"id": PENDING}
         raise AssertionError(method)
 
@@ -193,6 +210,89 @@ def test_reports_table_shows_the_mission_and_the_token_total():
             assert ready_row[1].endswith("…")
             assert len(ready_row[1]) < len(mission)
             assert ready_row[6].plain == "18420"
+
+    _run(scenario())
+
+
+def test_refine_opens_for_a_ready_report_and_starts_the_run():
+    mission = "Lis le mesh."
+    ready = _summary(RUN, "auto", "system", "ready", prompt=mission, tokens=18420)
+    messenger = _Messenger()
+    messenger.reports = [ready]
+    messenger.details[RUN] = _detail(ready, synthesis="Rien à signaler.")
+    app = _Host(messenger, _Services({}))
+
+    async def scenario():
+        async with app.run_test() as pilot:
+            tab = app.query_one(ReportsTab)
+            await tab.update_table()
+            await pilot.pause()
+            tab.reports_table.focus()
+            await pilot.press("m")
+            await pilot.pause()
+            dialog = app.screen
+            assert isinstance(dialog, RefineDialog)
+            assert not dialog.query("#refine_mission")
+            label = dialog.query_one("Label")
+            field = dialog.query_one("#refine_instructions")
+            refine = dialog.query_one("#refine_submit")
+            cancel = dialog.query_one("#refine_cancel")
+            assert cancel.variant == "error"
+            actions = dialog.query_one("#refine_actions")
+            assert field.region.y >= label.region.bottom + 1
+            assert refine.region.x == actions.region.x
+            assert cancel.region.right == actions.content_region.right
+
+            await pilot.click("#refine_submit")
+            await pilot.pause()
+            assert isinstance(app.screen, RefineDialog)
+            assert dialog.query_one("#refine_error").content == (
+                "Instructions are empty."
+            )
+            assert [call for call in messenger.calls if call[1] == "refine"] == []
+
+            dialog.query_one("#refine_instructions").text = "  Vérifie le trou.  "
+            await pilot.pause(0.3)
+            await pilot.click("#refine_submit")
+            await pilot.pause()
+            refine = [call for call in messenger.calls if call[1] == "refine"]
+            sent = dict(refine[-1][2])
+            sent.pop("flow_id")
+            assert sent == {"run_id": RUN, "instructions": "Vérifie le trou."}
+            assert tab._selected_id == PENDING
+            assert "Parent 3f2a1c8e9b0d" in tab.body_view.source
+            assert "Run dddddddddddd in progress." in tab.body_view.source
+            assert tab.reports_table.get_row_at(0)[2].plain == "refine"
+
+    _run(scenario())
+
+
+def test_refine_refuses_a_report_that_is_not_ready():
+    pending = _summary(PENDING, "manual", "system", "pending", window="1h")
+    messenger = _Messenger()
+    messenger.reports = [pending]
+    messenger.details[PENDING] = _detail(pending, synthesis=None)
+    app = _Host(messenger, _Services({}))
+
+    async def scenario():
+        async with app.run_test() as pilot:
+            tab = app.query_one(ReportsTab)
+            await tab.update_table()
+            await pilot.pause()
+            tab.reports_table.focus()
+            await pilot.press("m")
+            await pilot.pause()
+            assert app.errors == ["Report is not ready."]
+            assert not isinstance(app.screen, RefineDialog)
+            assert [call for call in messenger.calls if call[1] == "refine"] == []
+
+            messenger.reports = []
+            await tab.update_table()
+            await pilot.pause()
+            tab.reports_table.focus()
+            await pilot.press("m")
+            await pilot.pause()
+            assert app.errors[-1] == "No report selected"
 
     _run(scenario())
 
