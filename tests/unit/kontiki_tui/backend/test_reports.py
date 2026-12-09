@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from kontiki_tui.backend.export import render_report, report_stem
 from kontiki_tui.backend.reports import (
     analyze_scope,
-    find_observer,
     format_report_when,
     initial_report_id,
     report_body,
@@ -13,18 +12,6 @@ from kontiki_tui.backend.reports import (
 
 NOW = datetime(2026, 12, 6, 16, 12, 4, tzinfo=timezone.utc)
 RUN = "3f2a1c8e-9b0d-4aaa-8bbb-cccccccccccc"
-
-
-def _rpc(name):
-    return {"type": "rpc", "name": name}
-
-
-def _instance(status="active", group="earth", rpcs=None, omit=False):
-    metadata = {"group": group}
-    if not omit:
-        names = ["list_reports", "get_report"] if rpcs is None else rpcs
-        metadata["entrypoints"] = [_rpc(name) for name in names]
-    return {"status": status, "metadata": metadata}
 
 
 def _report(run_id, origin, kind, status, name=None, window=None, at=None):
@@ -39,36 +26,6 @@ def _report(run_id, origin, kind, status, name=None, window=None, at=None):
         "window": window,
         "status": status,
     }
-
-
-def test_find_observer_names_the_live_service_that_exposes_the_report_rpcs():
-    raw = {
-        "other": {"i1": _instance(rpcs=["list_reports"])},
-        "kontiki-observer": {
-            "gone": _instance(status="stopped"),
-            "live": _instance(status="degraded"),
-        },
-    }
-    assert find_observer(raw) == "kontiki-observer"
-
-
-def test_find_observer_returns_none_without_a_live_report_service():
-    raw = {
-        "kontiki-observer": {
-            "live": _instance(rpcs=["list_reports"]),
-        }
-    }
-    assert find_observer(raw) is None
-    assert find_observer({}) is None
-    assert find_observer({"plain": {"i1": _instance(omit=True)}}) is None
-
-
-def test_find_observer_picks_the_first_service_name():
-    raw = {
-        "zeta": {"i1": _instance()},
-        "alpha": {"i1": _instance()},
-    }
-    assert find_observer(raw) == "alpha"
 
 
 def test_report_in_group_keeps_system_group_and_member_services():

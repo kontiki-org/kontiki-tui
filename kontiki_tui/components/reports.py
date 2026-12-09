@@ -1,7 +1,7 @@
 import logging
 
 from kontiki.messaging import RpcClientError, RpcServerError, RpcTimeoutError
-from kontiki.messaging.flow import generate_flow_id
+from kontiki.messaging.flow import generate_flow_id, short_instance_id
 from rich.cells import cell_len
 from rich.text import Text
 from textual import on
@@ -28,6 +28,7 @@ from kontiki_tui.backend.reports import (
     report_in_group,
     scope_label,
 )
+from kontiki_tui.backend.services import MONITOR_SERVICE_NAME
 from kontiki_tui.components.group_filter import (
     GROUP_FILTER_SELECT_CLASS,
     GroupFilterChanged,
@@ -40,7 +41,9 @@ from kontiki_tui.components.markdown_export import (
     finish_markdown_export,
     request_markdown_export,
 )
-from kontiki_tui.components.prompt import ConfirmPrompt
+from kontiki_tui.components.prompt import ConfirmPrompt, show_confirm
+
+_DELETE_ACTION = "delete_report"
 
 _WINDOWS = (
     ("1h", "1h"),
@@ -111,6 +114,7 @@ class ReportsTab(Static):
     BINDINGS = [
         Binding("r", "refresh_reports", "Refresh"),
         Binding("m", "refine_report", "Refine"),
+        Binding("d", "delete_report", "Delete"),
         Binding("e", "export_report", "Export"),
     ]
 
@@ -228,6 +232,23 @@ class ReportsTab(Static):
             self._on_refine,
         )
 
+    def action_delete_report(self):
+        row = self._row_by_id(self._selected_id)
+        if row is None:
+            self.app._show_error_prompt("No report selected")
+            return
+        if row.get("status") == "pending":
+            logging.warning("delete refused status=pending")
+            self.app._show_error_prompt("Report is not ready.")
+            return
+        show_confirm(
+            self.app,
+            self,
+            "Delete report %s? [y/n]" % short_instance_id(row["id"]),
+            _DELETE_ACTION,
+            {"run_id": row["id"]},
+        )
+
     def _on_refine(self, result):
         if not result:
             return
@@ -261,7 +282,20 @@ class ReportsTab(Static):
 
     @on(ConfirmPrompt.Result)
     def on_confirm_prompt_result(self, event):
+        if event.action == _DELETE_ACTION:
+            if event.confirmed:
+                self.run_worker(self._run_delete(event.payload["run_id"]))
+            return
         finish_markdown_export(self, event)
+
+    async def _run_delete(self, run_id):
+        logging.info("delete report id=%s", run_id)
+        result = await self._rpc("delete_report", run_id=run_id)
+        if result is None:
+            return
+        self._report = None
+        self._selected_id = None
+        await self.update_table()
 
     async def _run_analyze(self, payload):
         group = payload.get("group") or "all"
@@ -290,11 +324,7 @@ class ReportsTab(Static):
     async def update_table(self):
         if self.reports_table is None:
             return
-        if (
-            self.app.services is None
-            or self.app.messenger is None
-            or not self.app.reports_service
-        ):
+        if self.app.services is None or self.app.messenger is None:
             await self._show_unreachable()
             return
         await refresh_group_filter_options(self.app)
@@ -396,14 +426,22 @@ class ReportsTab(Static):
         await self.body_view.update(text)
 
     async def _show_unreachable(self):
-        name = self.app.reports_service or "kontiki-observer"
+        name = self.app.reports_service or MONITOR_SERVICE_NAME
         logging.warning("reports unreachable service=%s", name)
         self._report = None
         await self._set_body("%s unreachable" % name, "Report")
 
+    async def _show_rpc_failure(self, exc):
+        if exc.code == "ANALYSIS_DISABLED":
+            logging.warning("reports analysis disabled: %s", exc.message)
+            self._report = None
+            await self._set_body(exc.message, "Report")
+            return
+        await self._show_unreachable()
+
     async def _rpc(self, method, token=None, **kwargs):
-        service = self.app.reports_service
-        if self.app.messenger is None or not service:
+        service = self.app.reports_service or MONITOR_SERVICE_NAME
+        if self.app.messenger is None:
             if token is None or token == self._load_token:
                 await self._show_unreachable()
             return None
@@ -413,11 +451,11 @@ class ReportsTab(Static):
             logging.warning("reports %s failed: %s", method, exc)
             if token is not None and token != self._load_token:
                 return None
-            if method in ("analyze", "refine"):
+            if method in ("analyze", "refine", "delete_report"):
                 message = exc.message or "%s unreachable" % service
                 self.app._show_error_prompt(message)
             else:
-                await self._show_unreachable()
+                await self._show_rpc_failure(exc)
             return None
         if token is not None and token != self._load_token:
             return None

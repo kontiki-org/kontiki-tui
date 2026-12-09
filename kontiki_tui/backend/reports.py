@@ -1,5 +1,4 @@
-# AI Analysis rows: which service to call, which lines the group keeps,
-# and the text of the bottom panel.
+# AI Analysis rows: which lines the group keeps, and the text of the bottom panel.
 
 from datetime import datetime, timezone
 
@@ -10,25 +9,6 @@ from kontiki_tui.backend.services import (
     matches_group_filter,
     normalize_registration_group,
 )
-
-REPORT_RPCS = frozenset(("list_reports", "get_report"))
-LIVE_STATUSES = ("active", "degraded")
-
-
-def find_observer(raw_services):
-    """Service name of a live instance that exposes the report RPCs."""
-    found = []
-    for service_name in sorted((raw_services or {}).keys()):
-        instances = raw_services.get(service_name)
-        if not isinstance(instances, dict):
-            continue
-        for entry in instances.values():
-            if _exposes_reports(entry):
-                found.append(service_name)
-                break
-    if not found:
-        return None
-    return found[0]
 
 
 def report_in_group(report, group_filter, raw_services):
@@ -134,26 +114,3 @@ def report_body(report):
     else:
         lines.append(report.get("synthesis") or "")
     return "\n".join(lines).rstrip()
-
-
-# -----
-# Internal
-# -----
-
-
-def _exposes_reports(entry):
-    if not isinstance(entry, dict):
-        return False
-    if str(entry.get("status") or "").lower() not in LIVE_STATUSES:
-        return False
-    metadata = entry.get("metadata") or {}
-    if "entrypoints" not in metadata:
-        return False
-    names = set()
-    for item in metadata["entrypoints"]:
-        if not isinstance(item, dict):
-            continue
-        if item.get("type") != "rpc":
-            continue
-        names.add(item.get("name") or "")
-    return REPORT_RPCS <= names

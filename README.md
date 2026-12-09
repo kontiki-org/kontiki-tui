@@ -59,8 +59,9 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
   ![Alerts tab](assets/incidents.png)
 
-- **AI Reports**: journal when a live instance exposes `list_reports` and
-  `get_report`. The tab sits before Exceptions. `a` starts a manual reading.
+- **AI Analysis**: journal from `kontiki-monitor` (`list_reports`,
+  `get_report`). The tab sits before Exceptions. Without analysis enabled,
+  the pane shows `Analysis is disabled.` `a` starts a manual reading.
 
 - **Exceptions**: registry exception index. Tracebacks stay in Logs.
   `e` exports Markdown.

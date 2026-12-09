@@ -1,11 +1,12 @@
 import asyncio
 from pathlib import Path
 
-from kontiki.messaging import RpcTimeoutError
+from kontiki.messaging import RpcClientError, RpcTimeoutError
 from textual.app import App
 from textual.containers import Container
 from textual.widgets import Button
 
+from kontiki_tui.backend.services import MONITOR_SERVICE_NAME
 from kontiki_tui.components.reports import RefineDialog, ReportsTab
 
 _CSS = Path(__file__).resolve().parents[4] / "kontiki_tui" / "app.css"
@@ -79,6 +80,11 @@ class _Messenger:
             detail["parent_id"] = kwargs["run_id"]
             self.details[PENDING] = detail
             return {"id": PENDING}
+        if method == "delete_report":
+            run_id = kwargs["run_id"]
+            self.reports = [report for report in self.reports if report["id"] != run_id]
+            self.details.pop(run_id, None)
+            return {}
         raise AssertionError(method)
 
 
@@ -102,7 +108,7 @@ class _Host(App):
         self._syncing_group_filter = 0
         self.messenger = messenger
         self.services = services
-        self.reports_service = "kontiki-observer"
+        self.reports_service = MONITOR_SERVICE_NAME
         self.conf = {"export": {"directory": "/tmp/kontiki-tui-exports"}}
         self.errors = []
 
@@ -154,7 +160,7 @@ def test_reports_tab_analyze_starts_without_confirmation():
             await pilot.pause()
             assert not app.query("ConfirmPrompt")
             analyze = [call for call in messenger.calls if call[1] == "analyze"]
-            assert analyze[-1][0] == "kontiki-observer"
+            assert analyze[-1][0] == MONITOR_SERVICE_NAME
             sent = dict(analyze[-1][2])
             flow_id = sent.pop("flow_id")
             assert len(flow_id) == 12
@@ -297,6 +303,54 @@ def test_refine_refuses_a_report_that_is_not_ready():
     _run(scenario())
 
 
+def test_delete_removes_a_finished_report_after_confirmation():
+    ready = _summary(RUN, "auto", "system", "ready", prompt="Read the mesh.")
+    messenger = _Messenger()
+    messenger.reports = [ready]
+    messenger.details[RUN] = _detail(ready, synthesis="Held.")
+    app = _Host(messenger, _Services({}))
+
+    async def scenario():
+        async with app.run_test() as pilot:
+            tab = app.query_one(ReportsTab)
+            await tab.update_table()
+            await pilot.pause()
+            tab.reports_table.focus()
+            await pilot.press("d")
+            await pilot.pause()
+            assert app.query("ConfirmPrompt")
+            await pilot.press("y")
+            await pilot.pause()
+            delete = [call for call in messenger.calls if call[1] == "delete_report"]
+            assert delete[-1][2] == {"run_id": RUN}
+            assert tab._visible == []
+            assert tab.body_view.source == "No report."
+
+    _run(scenario())
+
+
+def test_delete_refuses_a_pending_report():
+    pending = _summary(PENDING, "manual", "system", "pending", window="1h")
+    messenger = _Messenger()
+    messenger.reports = [pending]
+    messenger.details[PENDING] = _detail(pending, synthesis=None)
+    app = _Host(messenger, _Services({}))
+
+    async def scenario():
+        async with app.run_test() as pilot:
+            tab = app.query_one(ReportsTab)
+            await tab.update_table()
+            await pilot.pause()
+            tab.reports_table.focus()
+            await pilot.press("d")
+            await pilot.pause()
+            assert app.errors == ["Report is not ready."]
+            assert not app.query("ConfirmPrompt")
+            assert [call for call in messenger.calls if call[1] == "delete_report"] == []
+
+    _run(scenario())
+
+
 def test_reports_tab_shows_the_unreachable_error():
     system = _summary(RUN, "auto", "system", "ready")
     messenger = _Messenger()
@@ -314,7 +368,24 @@ def test_reports_tab_shows_the_unreachable_error():
             messenger.fail = RpcTimeoutError("list_reports")
             await tab.update_table()
             await pilot.pause()
-            assert tab.body_view.source == "kontiki-observer unreachable"
+            assert tab.body_view.source == "kontiki-monitor unreachable"
+
+    _run(scenario())
+
+
+def test_reports_tab_shows_analysis_disabled():
+    messenger = _Messenger()
+    messenger.fail = RpcClientError(
+        "list_reports", "ANALYSIS_DISABLED", "Analysis is disabled."
+    )
+    app = _Host(messenger, _Services({}))
+
+    async def scenario():
+        async with app.run_test() as pilot:
+            tab = app.query_one(ReportsTab)
+            await tab.update_table()
+            await pilot.pause()
+            assert tab.body_view.source == "Analysis is disabled."
 
     _run(scenario())
 

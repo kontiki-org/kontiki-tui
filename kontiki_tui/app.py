@@ -4,16 +4,15 @@ from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Type
 
-from kontiki.messaging import Messenger, RpcClientError, RpcServerError, RpcTimeoutError
+from kontiki.messaging import Messenger
 from textual import on, work
 from textual.app import App
 from textual.binding import Binding
 from textual.containers import Container
-from textual.widgets import Footer, Header, RichLog, TabbedContent, TabPane
+from textual.widgets import Footer, Header, RichLog, TabbedContent
 
 from kontiki_tui.backend.log import get_log
-from kontiki_tui.backend.reports import find_observer
-from kontiki_tui.backend.services import Services
+from kontiki_tui.backend.services import MONITOR_SERVICE_NAME, Services
 from kontiki_tui.components.entrypoints import EntrypointsTab
 from kontiki_tui.components.events import EventsTab
 from kontiki_tui.components.exceptions import ExceptionsTab
@@ -83,8 +82,7 @@ class KontikiTuiApp(App):
         self._amqp_url = None
         self.conf = {}
         self.services = None
-        self.reports_service = None
-        self._reports_tab_added = False
+        self.reports_service = MONITOR_SERVICE_NAME
         # Session group filter (Selects sync on this).
         self.group_filter = "all"
         self._syncing_group_filter = 0
@@ -273,7 +271,6 @@ class KontikiTuiApp(App):
 
         self.services = Services(self.messenger)
         await refresh_group_filter_options(self)
-        await self._maybe_add_reports_tab()
 
         # Initialize focus for the default tab (View) after configuration load
         # to avoid focus conflicts during mount
@@ -356,28 +353,6 @@ class KontikiTuiApp(App):
             self.run_worker(silences_tab.update_table())
             if silences_tab.silences_table is not None:
                 silences_tab.silences_table.focus()
-
-    async def _maybe_add_reports_tab(self):
-        """Insert AI Analysis before Exceptions when a live observer is registered."""
-        if self._reports_tab_added or self.services is None:
-            return
-        try:
-            raw_services = await self.services.get_services()
-        except (RpcClientError, RpcServerError, RpcTimeoutError) as exc:
-            logger.warning("reports discovery failed: %s", exc)
-            return
-        name = find_observer(raw_services)
-        if not name:
-            return
-        tabbed = self.query_one("#kontiki_tabs", TabbedContent)
-        exceptions = self.query_one("#exceptions", ExceptionsTab)
-        await tabbed.add_pane(
-            TabPane("AI Analysis", ReportsTab(id_="reports")),
-            before=exceptions.parent.id,
-        )
-        self.reports_service = name
-        self._reports_tab_added = True
-        logger.info("AI Analysis tab for %s", name)
 
     async def _refresh_logs_tab(self, log_tab: LogTab) -> None:
         await log_tab.prepare_group_filter_options()

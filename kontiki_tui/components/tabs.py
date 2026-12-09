@@ -7,6 +7,7 @@ from kontiki_tui.components.flows import FlowsTab
 from kontiki_tui.components.incidents import IncidentsTab
 from kontiki_tui.components.log import LogTab
 from kontiki_tui.components.replay import ReplayTab
+from kontiki_tui.components.reports import ReportsTab
 from kontiki_tui.components.services import ServicesTab
 from kontiki_tui.components.settings import SettingsTab
 from kontiki_tui.components.silences import SilencesTab
@@ -23,6 +24,7 @@ class KontikiTabs(Static):
                 "Events",
                 "Logs",
                 "Alerts",
+                "AI Analysis",
                 "Exceptions",
                 "Entrypoints",
                 "Replay",
@@ -41,6 +43,7 @@ class KontikiTabs(Static):
             yield EventsTab(id_="events")
             yield LogTab(id_="log")
             yield IncidentsTab(id_="incidents")
+            yield ReportsTab(id_="reports")
             yield ExceptionsTab(id_="exceptions")
             yield EntrypointsTab(id_="entrypoints")
             yield ReplayTab(id_="replay")
