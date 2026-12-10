@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [2.4.0] 2026-12-10
+
+- AI Analysis tab (before Exceptions): journal from `kontiki-monitor`
+  (`list_reports`, `get_report`). **Analyze** starts a manual reading;
+  `m` refines a ready report; `d` deletes a finished report after
+  confirmation; `e` exports Markdown. Without `app.observer.analysis`,
+  the pane shows `Analysis is disabled.`
+- Flows hop context tooltip: long values are one line and truncated;
+  the tooltip is not rebuilt on every mouse move over the same row.
+- Example stack: `kontiki-registry:2.8.0`, `kontiki-monitor:4.0.0`,
+  `boomerang-subscription:1.1.0`, `boomerang-email-notifier:1.1.0`
+  (`boomerang-alert-engine` stays `1.0.0`). Monitor config uses
+  `app.monitor`. Monitor starts after the alert path with a longer
+  registration delay.
+
 ## [2.3.3] 2026-12-05
 
 - Logs Pattern search waits `logs.search-debounce-ms` (default 300) after the

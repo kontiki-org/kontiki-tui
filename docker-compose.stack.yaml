@@ -21,7 +21,7 @@ services:
 
   kontiki-registry:
     <<: *host-user
-    image: ghcr.io/kontiki-org/kontiki-registry:2.6.0
+    image: ghcr.io/kontiki-org/kontiki-registry:2.8.0
     command: >
       kontiki_registry
       --config /examples/config/common.docker.yaml
@@ -72,7 +72,7 @@ services:
 
   subscription-service:
     <<: *host-user
-    image: ghcr.io/kontiki-org/boomerang-subscription:1.0.0
+    image: ghcr.io/kontiki-org/boomerang-subscription:1.1.0
     command: >
       boomerang-subscription
       --config /examples/config/common.docker.yaml
@@ -108,7 +108,7 @@ services:
 
   email-notifier-service:
     <<: *host-user
-    image: ghcr.io/kontiki-org/boomerang-email-notifier:1.0.0
+    image: ghcr.io/kontiki-org/boomerang-email-notifier:1.1.0
     command: >
       boomerang-email-notifier
       --config /examples/config/common.docker.yaml
@@ -127,7 +127,7 @@ services:
 
   kontiki-monitor:
     <<: *host-user
-    image: ghcr.io/kontiki-org/kontiki-monitor:3.0.0
+    image: ghcr.io/kontiki-org/kontiki-monitor:4.0.0
     command: >
       kontiki-monitor
       --config /examples/config/common.docker.yaml
@@ -136,6 +136,12 @@ services:
       lavinmq:
         condition: service_healthy
       kontiki-registry:
+        condition: service_started
+      # Start after the alert path so registration alerts are not consumed
+      # while alert-engine still cannot RPC (AmqpDisconnectedError at boot).
+      alert-engine-service:
+        condition: service_started
+      email-notifier-service:
         condition: service_started
     volumes:
       - ./examples:/examples:ro
