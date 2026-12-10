@@ -6,6 +6,7 @@ from pathlib import Path
 
 from kontiki.messaging.flow import short_instance_id
 
+from kontiki_tui.backend.reports import scope_label
 from kontiki_tui.backend.services import (
     KIND_CONTEXT,
     display_alert_dict,
@@ -301,3 +302,26 @@ def planned_export_path(conf, stem):
 
 def export_markdown(conf, stem, markdown):
     return write_markdown_export(export_directory(conf), stem, markdown)
+
+
+def report_stem(report, now=None):
+    run_id = short_instance_id(str(report.get("id") or ""))
+    return "report-%s-%s" % (sanitize_filename_part(run_id), format_export_stamp(now))
+
+
+def render_report(report):
+    """Markdown export: identity, then the synthesis."""
+    origin = str(report.get("origin") or "").strip()
+    scope = scope_label(report["scope"])
+    lines = [
+        "# Report — %s %s" % (origin, scope),
+        "",
+        _field("Time", _export_time(report.get("at"))),
+        _field("Origin", origin),
+        _field("Scope", scope),
+        _field("Window", report.get("window")),
+        "",
+        str(report.get("synthesis") or "").strip() or "—",
+        "",
+    ]
+    return "\n".join(lines)

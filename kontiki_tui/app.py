@@ -12,7 +12,7 @@ from textual.containers import Container
 from textual.widgets import Footer, Header, RichLog, TabbedContent
 
 from kontiki_tui.backend.log import get_log
-from kontiki_tui.backend.services import Services
+from kontiki_tui.backend.services import MONITOR_SERVICE_NAME, Services
 from kontiki_tui.components.entrypoints import EntrypointsTab
 from kontiki_tui.components.events import EventsTab
 from kontiki_tui.components.exceptions import ExceptionsTab
@@ -27,6 +27,7 @@ from kontiki_tui.components.incidents import IncidentsTab
 from kontiki_tui.components.log import LogTab, render_log_output
 from kontiki_tui.components.prompt import ErrorPrompt, InfoPrompt, Prompt, WarningPrompt
 from kontiki_tui.components.replay import ReplayTab
+from kontiki_tui.components.reports import ReportsTab
 from kontiki_tui.components.services import ServicesTab
 from kontiki_tui.components.settings import SettingsTab
 from kontiki_tui.components.silences import SilencesTab
@@ -81,6 +82,7 @@ class KontikiTuiApp(App):
         self._amqp_url = None
         self.conf = {}
         self.services = None
+        self.reports_service = MONITOR_SERVICE_NAME
         # Session group filter (Selects sync on this).
         self.group_filter = "all"
         self._syncing_group_filter = 0
@@ -322,6 +324,11 @@ class KontikiTuiApp(App):
             self.run_worker(incidents_tab.update_table())
             if incidents_tab.incidents_table is not None:
                 incidents_tab.incidents_table.focus()
+        elif tab_label == "AI Analysis":
+            reports_tab = self.query_one("#reports", ReportsTab)
+            self.run_worker(reports_tab.update_table())
+            if reports_tab.reports_table is not None:
+                reports_tab.reports_table.focus()
         elif tab_label == "Flows":
             flows_tab = self.query_one("#flows", FlowsTab)
             self.run_worker(flows_tab.update_table())
@@ -371,6 +378,8 @@ class KontikiTuiApp(App):
             self.run_worker(self.query_one("#replay", ReplayTab).update_table())
         elif pane.query(IncidentsTab):
             self.run_worker(self.query_one("#incidents", IncidentsTab).update_table())
+        elif pane.query(ReportsTab):
+            self.run_worker(self.query_one("#reports", ReportsTab).update_table())
         elif pane.query(FlowsTab):
             self.run_worker(self.query_one("#flows", FlowsTab).update_table())
         elif pane.query(EventsTab):

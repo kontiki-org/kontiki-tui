@@ -11,8 +11,8 @@
 ## Overview
 
 **KontikiTUI** is a terminal UI for a [Kontiki](https://github.com/kontiki-org/kontiki)
-fleet: one SSH entry point for registry census, open ops alerts, flow trees,
-events, exceptions, logs, and silences.
+fleet: one SSH entry point for registry census, open ops alerts, AI analysis
+reports, flow trees, events, exceptions, logs, and silences.
 
 It is built with [Textual](https://textual.textualize.io/). A session **Group**
 Select slices every monitoring tab the same way (`all` plus groups discovered
@@ -58,6 +58,12 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   Row → alert JSON. `e` exports Markdown.
 
   ![Alerts tab](assets/incidents.png)
+
+- **AI Analysis** *(beta)*: journal from `kontiki-monitor`
+  (`list_reports`, `get_report`). Needs `app.observer.analysis` on the
+  monitor and a live `kontiki-ai` peer; otherwise the pane shows
+  `Analysis is disabled.` The tab sits before Exceptions. **Analyze**
+  starts a manual reading; `m` refines, `d` deletes, `e` exports.
 
 - **Exceptions**: registry exception index. Tracebacks stay in Logs.
   `e` exports Markdown.
@@ -112,6 +118,12 @@ make run
 ```
 
 ### Test stack (LavinMQ + GHCR registry, monitor, Boomerang + example services)
+
+Pulls `kontiki-registry:2.8.0`, `kontiki-monitor:4.0.0`,
+`boomerang-subscription:1.1.0`, `boomerang-alert-engine:1.0.0`, and
+`boomerang-email-notifier:1.1.0`. Monitor config is
+`examples/config/kontiki_monitor.yaml` (`app.monitor`). This stack does
+not enable `app.observer.analysis` or run `kontiki-ai`.
 
 In one terminal:
 

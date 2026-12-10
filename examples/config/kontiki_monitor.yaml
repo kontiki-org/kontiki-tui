@@ -1,19 +1,23 @@
 kontiki:
   registration:
     group: platform
+    # Longer than common.docker.yaml (3s): let alert-engine finish setup
+    # before monitor publishes the registration alert storm.
+    delay: 8
 
-kontiki-monitor:
-  category: kontiki.registry
-  poll_interval_seconds: 10
-  silences_path: logs/silences.json
-  expected_services:
-    RpcService:
-      min_active: 1
-    SimpleEventService:
-      min_active: 1
-    subscription-service:
-      min_active: 1
-    alert-engine-service:
-      min_active: 1
-    email-notifier-service:
-      min_active: 1
+app:
+  monitor:
+    category: kontiki.registry
+    poll_interval_seconds: 10
+    silences_path: logs/silences.json
+    expected_services:
+      RpcService:
+        min_active: 1
+      SimpleEventService:
+        min_active: 1
+      subscription-service:
+        min_active: 1
+      alert-engine-service:
+        min_active: 1
+      email-notifier-service:
+        min_active: 1

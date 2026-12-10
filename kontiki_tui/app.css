@@ -3,6 +3,10 @@ Screen {
     layout: vertical;
 }
 
+/* Default is 40 columns; a capped context value then wraps for nothing. */
+Tooltip {
+    max-width: 80;
+}
 
 /*******************************************************************************
 View Tab - Split Layout
@@ -252,6 +256,90 @@ View Tab - Split Layout
     height: 1fr;
     width: 100%;
     border: round darkgrey;
+}
+
+#reports_split {
+    layout: vertical;
+    padding: 1;
+    height: 1fr;
+}
+
+#reports_filters {
+    height: auto;
+    margin: 0 0 1 0;
+}
+
+#reports_filters > Label {
+    margin: 1;
+    height: 3;
+    content-align: center middle;
+}
+
+#analyze_window {
+    width: 16;
+    margin: 1;
+    height: auto;
+}
+
+#analyze_instructions {
+    width: 1fr;
+    margin: 1;
+}
+
+#analyze_button {
+    dock: right;
+    width: 20;
+    margin: 1;
+    height: 3;
+}
+
+#reports_table {
+    height: 8;
+    width: 100%;
+}
+
+#report_body {
+    height: 1fr;
+    width: 100%;
+    border: round darkgrey;
+    overflow-y: auto;
+}
+
+#refine_screen {
+    align: center middle;
+}
+
+#refine_dialog {
+    width: 72;
+    height: auto;
+    border: round darkgrey;
+    background: $surface;
+    padding: 0 1;
+}
+
+#refine_dialog > Label {
+    height: 1;
+    margin: 0 0 1 0;
+}
+
+#refine_instructions {
+    height: 5;
+    margin: 0;
+}
+
+#refine_error {
+    height: 1;
+    margin: 0;
+    color: $error;
+}
+
+#refine_actions {
+    height: 3;
+    margin: 0;
+}
+
+#refine_cancel {
+    dock: right;
 }
 
 #service_config {

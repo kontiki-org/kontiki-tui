@@ -62,12 +62,18 @@ _HOP_HEADERS = (
 )
 
 
+_CONTEXT_VALUE_LIMIT = 200
+
+
 def _format_context_scalar(value):
     if value is None:
         return "null"
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value)
+    text = " ".join(str(value).split())
+    if len(text) <= _CONTEXT_VALUE_LIMIT:
+        return text
+    return text[: _CONTEXT_VALUE_LIMIT - 3] + "..."
 
 
 def _format_context_value(value, depth=0):
@@ -109,7 +115,7 @@ def _format_context_value(value, depth=0):
 
 
 def format_context_tooltip(contexts):
-    """Tooltip view of a hop's ``context`` payloads, in timestamp order."""
+    """Readable view of a hop's ``context`` payloads, in timestamp order."""
     blocks = []
     for index, payload in enumerate(contexts, start=1):
         block = _format_context_value(payload)
@@ -130,6 +136,7 @@ class HopsTable(DataTable):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.row_tooltip = None
+        self._tooltip_row_key = None
 
     def _on_mouse_move(self, event):
         super()._on_mouse_move(event)
@@ -137,6 +144,7 @@ class HopsTable(DataTable):
 
     def _on_leave(self, event):
         super()._on_leave(event)
+        self._tooltip_row_key = None
         self.tooltip = None
 
     def _sync_row_tooltip(self):
@@ -144,9 +152,13 @@ class HopsTable(DataTable):
             return
         index = self.hover_row
         if index < 0 or index >= self.row_count:
+            self._tooltip_row_key = None
             self.tooltip = None
             return
         row_key = self.coordinate_to_cell_key(Coordinate(index, 0)).row_key
+        if row_key == self._tooltip_row_key:
+            return
+        self._tooltip_row_key = row_key
         self.tooltip = self.row_tooltip(row_key)
 
 

@@ -39,3 +39,13 @@ def test_multiple_contexts_get_headers():
 def test_empty_structures():
     assert format_context_tooltip([{}]).plain == "{}"
     assert format_context_tooltip([{"items": []}]).plain == "items  []"
+
+
+def test_long_field_is_one_line_ending_with_ellipsis():
+    prompt = "line one\n\nline two " + ("word " * 40)
+    text = format_context_tooltip([{"instructions": prompt, "user": "short"}])
+    value = text.plain.split("\n")[0]
+    assert value.startswith("instructions  line one line two word")
+    assert value.endswith("...")
+    assert len(value.split("instructions  ", 1)[1]) == 200
+    assert text.plain.split("\n")[1] == "user          short"
