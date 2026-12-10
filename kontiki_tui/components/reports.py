@@ -405,7 +405,7 @@ class ReportsTab(Static):
         room = _instruction_room(self.reports_table, other)
         self._instruction_room = room
         rows = [_row(report, room) for report in self._visible]
-        _fit_columns(self.reports_table, _HEADERS, rows)
+        _fit_columns(self.reports_table, _HEADERS, rows, fixed={_INSTRUCTIONS: room})
         self.reports_table.clear()
         self._row_ids = {}
         self._selected_id = chosen
@@ -530,19 +530,19 @@ def _content_widths(headers, rows, skip):
 
 
 def _instruction_room(table, other_widths):
-    inner = table.content_size.width
+    """Cells left for Instructions so Origin…Tokens stay in the viewport."""
+    inner = table.size.width
     if inner <= 0:
-        return None
+        return 1
     padding = 2 * table.cell_padding
     other = sum(width + padding for width in other_widths)
     room = inner - other - padding
-    header = cell_len(_HEADERS[_INSTRUCTIONS])
-    if room < header:
-        return header
+    if room < 1:
+        return 1
     return room
 
 
-def _fit_columns(table, headers, rows):
+def _fit_columns(table, headers, rows, fixed=None):
     widths = [cell_len(header) for header in headers]
     for row in rows:
         for index, cell in enumerate(row):
@@ -552,6 +552,9 @@ def _fit_columns(table, headers, rows):
                 width = cell_len(str(cell))
             if width > widths[index]:
                 widths[index] = width
+    if fixed:
+        for index, width in fixed.items():
+            widths[index] = max(1, width)
     for column, width in zip(table.ordered_columns, widths):
         column.auto_width = False
         column.width = width

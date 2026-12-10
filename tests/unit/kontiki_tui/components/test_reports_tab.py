@@ -346,7 +346,9 @@ def test_delete_refuses_a_pending_report():
             await pilot.pause()
             assert app.errors == ["Report is not ready."]
             assert not app.query("ConfirmPrompt")
-            assert [call for call in messenger.calls if call[1] == "delete_report"] == []
+            assert [
+                call for call in messenger.calls if call[1] == "delete_report"
+            ] == []
 
     _run(scenario())
 
