@@ -57,7 +57,7 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 - **Alerts**: open alerts from `kontiki-monitor` and `kontiki-host`.
   Row → alert JSON. `e` exports Markdown.
 
-  ![Alerts tab](assets/incidents.png)
+  ![Alerts tab](assets/alerts.png)
 
 - **AI Analysis** *(beta)*: journal from `kontiki-monitor`
   (`list_reports`, `get_report`). Needs `app.observer.analysis` on the
