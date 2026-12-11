@@ -54,7 +54,7 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
 
   ![Logs tab](assets/logs.png)
 
-- **Alerts**: open alerts from `kontiki-monitor` and `host-check-service`.
+- **Alerts**: open alerts from `kontiki-monitor` and `kontiki-host`.
   Row → alert JSON. `e` exports Markdown.
 
   ![Alerts tab](assets/incidents.png)
@@ -64,6 +64,8 @@ Instance ids are the Kontiki 12-hex short id. `r` refreshes the active tab.
   monitor and a live `kontiki-ai` peer; otherwise the pane shows
   `Analysis is disabled.` The tab sits before Exceptions. **Analyze**
   starts a manual reading; `m` refines, `d` deletes, `e` exports.
+
+  ![AIAnalysis tab](assets/ai_analysis.png)
 
 - **Exceptions**: registry exception index. Tracebacks stay in Logs.
   `e` exports Markdown.

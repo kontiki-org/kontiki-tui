@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2.4.1] 2026-12-11
+
+- Alerts open-disk source is `kontiki-host` (replaces `host-check-service`).
+
 ## [2.4.0] 2026-12-10
 
 - AI Analysis tab (before Exceptions): journal from `kontiki-monitor`
