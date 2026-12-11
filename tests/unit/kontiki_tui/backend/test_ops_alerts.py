@@ -76,7 +76,7 @@ def test_alert_to_dict_dumps_normalized_alert():
 def test_display_alert_dict_drops_producer_keys():
     alert = {
         "alert_id": "disk:edge-1:/",
-        "_producer_service": "host-check-service",
+        "_producer_service": "kontiki-host",
         "_producer_instance_id": "abc",
     }
     assert display_alert_dict(alert) == {"alert_id": "disk:edge-1:/"}
@@ -94,10 +94,10 @@ def test_group_for_open_alert_missing_service_is_business():
 
 
 def test_group_for_open_alert_disk_uses_producer_instance():
-    mapping = {("host-check-service", "inst-1"): "platform"}
+    mapping = {("kontiki-host", "inst-1"): "platform"}
     alert = {
         "attributes": {"host": "edge-1"},
-        "_producer_service": "host-check-service",
+        "_producer_service": "kontiki-host",
         "_producer_instance_id": "inst-1",
     }
     assert group_for_open_alert(alert, mapping) == "platform"
@@ -107,7 +107,7 @@ def test_group_for_open_alert_disk_uses_producer_instance():
 def test_open_alert_matches_group_disk_only_in_all():
     alert = {
         "attributes": {},
-        "_producer_service": "host-check-service",
+        "_producer_service": "kontiki-host",
         "_producer_instance_id": "gone",
     }
     assert open_alert_matches_group(alert, "all", {})
@@ -144,7 +144,7 @@ def test_incident_host_display_na_for_monitor():
         "attributes": {"service_name": "alpha-service"},
     }
     disk = {
-        "_producer_service": "host-check-service",
+        "_producer_service": "kontiki-host",
         "attributes": {"host": "edge-1"},
     }
     assert incident_host_display(monitor) == "N/A"
@@ -199,8 +199,8 @@ def test_live_service_names_in_group_skips_down_and_other_groups():
 
 def test_format_instance_unreachable_uses_short_id():
     uid = "11111111-2222-3333-4444-555555555555"
-    assert format_instance_unreachable("host-check-service", uid) == (
-        "host-check-service 111111112222 unreachable"
+    assert format_instance_unreachable("kontiki-host", uid) == (
+        "kontiki-host 111111112222 unreachable"
     )
 
 
@@ -213,7 +213,7 @@ def test_fetch_open_alerts_concatenates_and_sorts(services):
     async def list_instances(name):
         if name == "kontiki-monitor":
             return ["mon-1"]
-        if name == "host-check-service":
+        if name == "kontiki-host":
             return ["host-1"]
         return []
 
@@ -233,7 +233,7 @@ def test_fetch_open_alerts_concatenates_and_sorts(services):
         "disk:edge-1:/mnt/root",
         "fleet:alpha:missing",
     ]
-    assert alerts[0]["_producer_service"] == "host-check-service"
+    assert alerts[0]["_producer_service"] == "kontiki-host"
     assert alerts[0]["_producer_instance_id"] == "host-1"
 
 

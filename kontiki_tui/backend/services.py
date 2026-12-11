@@ -8,8 +8,9 @@ from kontiki.registry import ServiceRegistryProxy
 
 from kontiki_tui.backend.log import instance_log_files, instance_log_stem
 
-OPS_OPEN_ALERT_SOURCES = ("kontiki-monitor", "host-check-service")
 MONITOR_SERVICE_NAME = "kontiki-monitor"
+HOST_SERVICE_NAME = "kontiki-host"
+OPS_OPEN_ALERT_SOURCES = (MONITOR_SERVICE_NAME, HOST_SERVICE_NAME)
 CENSUS_REMOTE_METHODS = frozenset(
     (
         "get_services",
@@ -862,7 +863,7 @@ def apply_incident_field_filter(rows, field, value):
 
 
 def incident_host_display(alert):
-    """Host cell: disk alias, or ``N/A`` for kontiki-monitor opens."""
+    """Host cell: disk host from kontiki-host, or ``N/A`` for monitor opens."""
     source = alert.get("source") or alert.get("_producer_service")
     if source == MONITOR_SERVICE_NAME:
         return "N/A"
